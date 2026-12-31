@@ -9,6 +9,8 @@ DoryX provides correctness-first CPU reference primitives:
   one vocabulary row from a rank-2 GGUF embedding tensor.
 - `gguf_matvec(path, file, tensor, input, bias)`: rank-2 GGUF matrix-vector
   multiplication, reading output rows in bounded batches of 32.
+- `gguf_matmul(path, file, tensor, input, sequence, bias)`: multi-token GGUF
+  matrix multiplication with token-major input/output and bounded row batches.
 - `relu2(input)`: squared ReLU activation.
 - `softmax(input)`: max-subtracted, numerically stable vector softmax.
 - `sigmoid(input)` and `softplus(input)`: stable scalar activations.
