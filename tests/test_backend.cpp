@@ -149,6 +149,21 @@ int main() {
     assert(doryx::to_string(BackendKind::cpu_reference) == std::string_view{"cpu-reference"});
     assert(doryx::to_string(BackendKind::sycl_level_zero) == std::string_view{"sycl-level-zero"});
 
+    const auto backends = doryx::discover_backends();
+    const auto cpu_backend = std::find_if(backends.begin(), backends.end(),
+        [](const auto& backend) { return backend.kind == BackendKind::cpu_reference; });
+    const auto gpu_backend = std::find_if(backends.begin(), backends.end(),
+        [](const auto& backend) { return backend.kind == BackendKind::sycl_level_zero; });
+    assert(cpu_backend != backends.end() && cpu_backend->available);
+    assert(gpu_backend != backends.end());
+    assert(doryx::backend_capabilities(BackendKind::cpu_reference).available);
+#ifndef DORYX_ENABLE_SYCL
+    assert(!gpu_backend->available);
+    std::string gpu_detail;
+    assert(!doryx::sycl_level_zero_smoke_test(gpu_detail));
+    assert(!gpu_detail.empty());
+#endif
+
     using Model = doryx::Dory2ModelConfig;
     assert(Model::valid_loop_count(1));
     assert(Model::valid_loop_count(4));
