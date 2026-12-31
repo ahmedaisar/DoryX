@@ -35,6 +35,10 @@ struct Dory2Metadata final {
     std::size_t max_loops{0};
 
     std::size_t hidden_size{0};
+    std::size_t attention_head_count{0};
+    std::size_t attention_head_count_kv{0};
+    std::size_t attention_head_size{0};
+    std::size_t feed_forward_size{0};
     std::size_t conditioning_hidden_size{0};
     std::size_t adapter_rank{0};
     bool input_mixing{false};
@@ -119,6 +123,11 @@ struct Dory2Metadata final {
     }
 
     if (metadata.hidden_size == 0 ||
+        metadata.attention_head_count == 0 ||
+        metadata.attention_head_count_kv == 0 ||
+        metadata.attention_head_count % metadata.attention_head_count_kv != 0 ||
+        metadata.attention_head_size == 0 ||
+        metadata.feed_forward_size == 0 ||
         metadata.conditioning_hidden_size == 0 ||
         metadata.conditioning_hidden_size % 2 != 0 ||
         metadata.conditioning_hidden_size > metadata.hidden_size ||
