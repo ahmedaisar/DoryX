@@ -195,6 +195,21 @@ int main() {
         close(product.state[0], 2.0F, 1e-6F, "GDP final state mismatch");
         close(product.state[1], 3.0F, 1e-6F, "GDP final state mismatch");
 
+        const std::array<float, 8> dory2_conv{
+            2.0F, 3.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F};
+        const std::array<float, 1> dory2_z{1.0F};
+        const std::array<float, 1> dory2_alpha{0.0F};
+        const std::array<float, 1> dory2_a{-1.0F};
+        const std::array<float, 2> dory2_beta{0.0F, 0.0F};
+        const std::array<float, 2> dory2_state{0.0F, 0.0F};
+        const std::array<float, 1> dory2_norm_weight{2.0F};
+        const auto dory2_core = doryx::dory2_gdp_core(
+            dory2_conv, dory2_z, dory2_alpha, dory2_a, dory2_beta,
+            dory2_state, dory2_norm_weight, 1, 2, 1, 1, 2, 1, 1e-6F);
+        close(dory2_core.state[0], 1.0F, 1e-6F, "Dory2 GDP first state element mismatch");
+        close(dory2_core.state[1], 1.5F, 1e-6F, "Dory2 GDP second state element mismatch");
+        close(dory2_core.output[0], 2.0F, 1e-4F, "Dory2 GDP output normalization mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
