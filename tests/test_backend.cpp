@@ -223,7 +223,7 @@ int main() {
     assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
                      "blk.14.ssm_a") != complete_inventory.required.end());
     assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
-                     "blk.14.attn_output.weight") != complete_inventory.required.end());
+                     "blk.23.attn_output.weight") != complete_inventory.required.end());
 
     tensor_file.tensors.erase(
         std::remove_if(tensor_file.tensors.begin(), tensor_file.tensors.end(),
