@@ -141,6 +141,16 @@ struct GatedDeltaNetResult {
     std::size_t key_dim,
     std::size_t value_dim);
 
+// CPU reference matrix multiplication for GGUF weights. Input/output layouts
+// are [sequence, input_width] and [sequence, output_width].
+[[nodiscard]] std::vector<float> gguf_matmul(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    std::string_view tensor_name,
+    std::span<const float> input,
+    std::size_t sequence,
+    std::span<const float> bias = {});
+
 // CPU reference matrix-vector product for a rank-2 GGUF tensor.
 // GGUF dimensions are [input_width, output_width]; optional bias is output_width.
 [[nodiscard]] std::vector<float> gguf_matvec(
