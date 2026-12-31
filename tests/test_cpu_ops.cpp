@@ -227,6 +227,23 @@ int main() {
                 "Dory2 GDP recurrent cache layout round-trip mismatch");
         }
 
+        const auto conv_path = std::filesystem::temp_directory_path() / "doryx-gguf-conv-test.gguf";
+        {
+            std::ofstream output(conv_path, std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(output), "Unable to create GGUF convolution fixture");
+            for (const float value : std::array<float, 3>{1.0F, 10.0F, 100.0F}) {
+                write_f32_le(output, value);
+            }
+        }
+        doryx::GgufFile conv_file;
+        conv_file.data_offset = 0;
+        conv_file.tensors.push_back({"conv", {3, 1}, 0, 0});
+        const auto gguf_conv = doryx::gguf_causal_conv1d(
+            conv_path, conv_file, "conv", conv_input, conv_history, 2, 1, 3);
+        close(gguf_conv.output[0], 321.0F, 0.0F, "GGUF convolution first output mismatch");
+        close(gguf_conv.output[1], 432.0F, 0.0F, "GGUF convolution second output mismatch");
+        std::filesystem::remove(conv_path);
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
