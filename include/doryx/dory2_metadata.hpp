@@ -3,7 +3,7 @@
 #include "doryx/model_config.hpp"
 
 #include <cstddef>
-#include <string_view>
+#include <string>
 
 namespace doryx {
 
@@ -46,7 +46,7 @@ struct Dory2Metadata final {
     std::size_t group_count{0};
     std::size_t householder_count{0};
 
-    std::string_view layer_pattern{};
+    std::string layer_pattern{};
     RecurrentKvCacheMode cache_mode{RecurrentKvCacheMode::per_loop};
     bool relu2_activation{true};
     bool fused_qkv{false};
