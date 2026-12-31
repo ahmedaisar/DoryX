@@ -25,4 +25,8 @@ if(DORYX_BUILD_TESTS)
     add_executable(doryx_tests tests/test_backend.cpp)
     target_link_libraries(doryx_tests PRIVATE doryx_core)
     add_test(NAME doryx_tests COMMAND doryx_tests)
+
+    add_executable(doryx_k_quant_parity_tests tests/test_k_quant_parity.cpp)
+    target_link_libraries(doryx_k_quant_parity_tests PRIVATE doryx_core)
+    add_test(NAME doryx_k_quant_reference_parity COMMAND doryx_k_quant_parity_tests)
 endif()
