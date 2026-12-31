@@ -128,6 +128,12 @@ struct Dory2Metadata final {
         metadata.attention_head_count % metadata.attention_head_count_kv != 0 ||
         metadata.attention_head_size == 0 ||
         metadata.feed_forward_size == 0 ||
+        metadata.hidden_size > 1048576 ||
+        metadata.attention_head_count > 65536 ||
+        metadata.attention_head_count_kv > 65536 ||
+        metadata.attention_head_size > 65536 ||
+        metadata.feed_forward_size > 1048576 ||
+        metadata.attention_head_count * metadata.attention_head_size != metadata.hidden_size ||
         metadata.conditioning_hidden_size == 0 ||
         metadata.conditioning_hidden_size % 2 != 0 ||
         metadata.conditioning_hidden_size > metadata.hidden_size ||
