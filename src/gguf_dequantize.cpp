@@ -50,6 +50,18 @@ float half_to_float(const std::uint16_t h) {
     return std::bit_cast<float>(bits);
 }
 
+void get_scale_min_k4(const int j, const std::byte* q, std::uint8_t& d, std::uint8_t& m) {
+    if (j < 4) {
+        d = std::to_integer<std::uint8_t>(q[j]) & 63U;
+        m = std::to_integer<std::uint8_t>(q[j + 4]) & 63U;
+    } else {
+        d = (std::to_integer<std::uint8_t>(q[j + 4]) & 0x0fU) |
+            ((std::to_integer<std::uint8_t>(q[j - 4]) >> 6U) << 4U);
+        m = (std::to_integer<std::uint8_t>(q[j + 4]) >> 4U) |
+            ((std::to_integer<std::uint8_t>(q[j]) >> 6U) << 4U);
+    }
+}
+
 void require_size(const std::vector<std::byte>& row, const std::size_t expected,
                   const std::string& name) {
     if (row.size() != expected) {
@@ -133,6 +145,79 @@ std::vector<float> dequantize_gguf_tensor_row(
                     (static_cast<int>((high >> (j + 16)) & 1U) << 4U);
                 output[base + j] = d * (lo - (affine ? 0 : 16)) + m;
                 output[base + j + 16] = d * (hi - (affine ? 0 : 16)) + m;
+            }
+        }
+        break;
+    case 12: // Q4_K
+        for (std::size_t base = 0; base < count; base += 256) {
+            const auto* block = row.data() + (base / 256) * 144;
+            const float d = half_to_float(load_u16(block));
+            const float dmin = half_to_float(load_u16(block + 2));
+            const auto* scales = block + 4;
+            const auto* qs = block + 16;
+            int is = 0;
+            for (int j = 0; j < 256; j += 64) {
+                std::uint8_t sc1{}, mn1{}, sc2{}, mn2{};
+                get_scale_min_k4(is, scales, sc1, mn1);
+                get_scale_min_k4(is + 1, scales, sc2, mn2);
+                const float d1 = d * sc1, m1 = dmin * mn1;
+                const float d2 = d * sc2, m2 = dmin * mn2;
+                for (int l = 0; l < 32; ++l) output[base + j + l] = d1 * (std::to_integer<std::uint8_t>(qs[l]) & 0x0fU) - m1;
+                for (int l = 0; l < 32; ++l) output[base + j + 32 + l] = d2 * (std::to_integer<std::uint8_t>(qs[l]) >> 4U) - m2;
+                qs += 32; is += 2;
+            }
+        }
+        break;
+    case 13: // Q5_K
+        for (std::size_t base = 0; base < count; base += 256) {
+            const auto* block = row.data() + (base / 256) * 176;
+            const float d = half_to_float(load_u16(block));
+            const float dmin = half_to_float(load_u16(block + 2));
+            const auto* scales = block + 4;
+            const auto* qh = block + 16;
+            const auto* ql = block + 48;
+            int is = 0;
+            std::uint8_t u1 = 1, u2 = 2;
+            for (int j = 0; j < 256; j += 64) {
+                std::uint8_t sc1{}, mn1{}, sc2{}, mn2{};
+                get_scale_min_k4(is, scales, sc1, mn1);
+                get_scale_min_k4(is + 1, scales, sc2, mn2);
+                const float d1 = d * sc1, m1 = dmin * mn1;
+                const float d2 = d * sc2, m2 = dmin * mn2;
+                for (int l = 0; l < 32; ++l) {
+                    const auto low = std::to_integer<std::uint8_t>(ql[l]);
+                    const auto high = std::to_integer<std::uint8_t>(qh[l]);
+                    output[base + j + l] = d1 * ((low & 0x0fU) + ((high & u1) ? 16U : 0U)) - m1;
+                    output[base + j + 32 + l] = d2 * ((low >> 4U) + ((high & u2) ? 16U : 0U)) - m2;
+                }
+                ql += 32; is += 2; u1 <<= 2U; u2 <<= 2U;
+            }
+        }
+        break;
+    case 14: // Q6_K
+        for (std::size_t base = 0; base < count; base += 256) {
+            const auto* block = row.data() + (base / 256) * 210;
+            const auto* ql = block;
+            const auto* qh = block + 128;
+            const auto* scales = reinterpret_cast<const std::int8_t*>(block + 192);
+            const float d = half_to_float(load_u16(block + 208));
+            for (int n = 0; n < 256; n += 128) {
+                for (int l = 0; l < 32; ++l) {
+                    const int is = l / 16;
+                    const int q1 = (std::to_integer<std::uint8_t>(ql[l]) & 0x0fU) |
+                        (((std::to_integer<std::uint8_t>(qh[l]) >> 0U) & 3U) << 4U);
+                    const int q2 = (std::to_integer<std::uint8_t>(ql[l + 32]) & 0x0fU) |
+                        (((std::to_integer<std::uint8_t>(qh[l]) >> 2U) & 3U) << 4U);
+                    const int q3 = (std::to_integer<std::uint8_t>(ql[l]) >> 4U) |
+                        (((std::to_integer<std::uint8_t>(qh[l]) >> 4U) & 3U) << 4U);
+                    const int q4 = (std::to_integer<std::uint8_t>(ql[l + 32]) >> 4U) |
+                        (((std::to_integer<std::uint8_t>(qh[l]) >> 6U) & 3U) << 4U);
+                    output[base + n + l] = d * scales[is] * (q1 - 32);
+                    output[base + n + 32 + l] = d * scales[is + 2] * (q2 - 32);
+                    output[base + n + 64 + l] = d * scales[is + 4] * (q3 - 32);
+                    output[base + n + 96 + l] = d * scales[is + 6] * (q4 - 32);
+                }
+                ql += 64; qh += 32; scales += 8;
             }
         }
         break;
