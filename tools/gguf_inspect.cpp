@@ -46,12 +46,26 @@ int main(int argc, char** argv) {
                       << (inventory.complete() ? "complete" : "INCOMPLETE") << '\n'
                       << "Required tensors: " << inventory.required.size() << '\n'
                       << "Missing required: " << inventory.missing_required.size() << '\n'
-                      << "Missing optional: " << inventory.missing_optional.size() << '\n';
+                      << "Missing optional: " << inventory.missing_optional.size() << '\n'
+                      << "Shape mismatches: " << inventory.shape_mismatches.size() << '\n';
             for (const auto& name : inventory.missing_required) {
                 std::cout << "  MISSING " << name << '\n';
             }
             for (const auto& name : inventory.missing_optional) {
                 std::cout << "  optional " << name << '\n';
+            }
+            for (const auto& mismatch : inventory.shape_mismatches) {
+                std::cout << "  SHAPE " << mismatch.name << " expected [";
+                for (std::size_t i = 0; i < mismatch.expected.size(); ++i) {
+                    if (i != 0) std::cout << ", ";
+                    std::cout << mismatch.expected[i];
+                }
+                std::cout << "] actual [";
+                for (std::size_t i = 0; i < mismatch.actual.size(); ++i) {
+                    if (i != 0) std::cout << ", ";
+                    std::cout << mismatch.actual[i];
+                }
+                std::cout << "]\n";
             }
             if (!inventory.complete()) {
                 return 1;
