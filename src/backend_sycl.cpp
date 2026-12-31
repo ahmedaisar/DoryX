@@ -5,6 +5,7 @@
 #include <sycl/ext/oneapi/backend/level_zero.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -261,6 +262,8 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
             return true;
         } catch (const sycl::exception& error) {
             detail = "Intel Level Zero device smoke test failed: " + std::string{error.what()};
+        } catch (const std::exception& error) {
+            detail = "Intel Level Zero GDP smoke test failed: " + std::string{error.what()};
         }
     }
     return false;
