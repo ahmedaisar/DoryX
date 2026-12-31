@@ -40,8 +40,9 @@ cmake --build build-sycl --parallel
 ```
 
 `--gpu-smoke` explicitly selects an Intel GPU exposed through SYCL Level Zero,
-allocates a small buffer, executes a kernel and validates the result. It does
-not fall back to CPU.
+allocates a small buffer, executes a kernel, then runs the multi-substep GDP
+recurrence on the Intel GPU and compares output/state against the CPU reference.
+It does not fall back to CPU.
 
 `--require-gpu` is the strict execution guard. It fails if the Level Zero
 smoke test fails, and currently exits with code 3 even when the device smoke
@@ -56,7 +57,7 @@ does not require oneAPI or an Intel GPU.
 - GGUF parsing, storage validation, tensor row reads and supported quantized decoders.
 - Dory2 checkpoint inventory/shape validation and sampled real-checkpoint decoding.
 - CPU reference tensor operations, transformer primitives and Dory2 GDP core.
-- Optional Intel SYCL Level Zero device discovery and explicit compute smoke test.
+- Optional Intel SYCL Level Zero discovery and a GDP recurrence kernel with CPU parity smoke test (hardware validation still pending).
 - No complete Dory2 model forward pass, tokenizer/sampler, SYCL inference kernels,
   or end-to-end GPU token generation yet.
 

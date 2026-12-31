@@ -31,7 +31,7 @@ BackendCapabilities backend_capabilities(const BackendKind backend) noexcept {
         return {true, true, true, true};
     case BackendKind::sycl_level_zero:
 #ifdef DORYX_ENABLE_SYCL
-        return {true, false, false, false};
+        return {true, false, false, true};
 #else
         return {};
 #endif
