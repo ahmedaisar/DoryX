@@ -43,4 +43,6 @@ jobs:
             -DDORYX_ENABLE_SYCL=ON \
             -DDORYX_BUILD_TESTS=ON
           cmake --build build-sycl --parallel 2
-          ctest --test-dir build-sycl --output-on-failure
+          # Hosted CI has no Intel GPU; compile SYCL but restrict runtime tests
+          # to the host device. GPU kernels are validated by --gpu-smoke on hardware.
+          ONEAPI_DEVICE_SELECTOR=host ctest --test-dir build-sycl --output-on-failure
