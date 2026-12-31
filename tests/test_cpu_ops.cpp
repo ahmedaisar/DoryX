@@ -108,6 +108,33 @@ int main() {
         close(attended[2], 2.689414F, 1e-5F, "GQA second head first value mismatch");
         close(attended[3], 14.621172F, 1e-5F, "GQA second head second value mismatch");
 
+        const std::array<float, 4> gdn_query{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 4> gdn_key{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 2> gdn_value{2.0F, 3.0F};
+        const std::array<float, 2> gdn_gate{0.0F, 0.0F};
+        const std::array<float, 2> gdn_beta{1.0F, 1.0F};
+        const std::array<float, 2> gdn_state{0.0F, 0.0F};
+        const auto gdn = doryx::gated_delta_net(
+            gdn_query, gdn_key, gdn_value, gdn_gate, gdn_beta, gdn_state, 2, 2, 1);
+        close(gdn.output[0], 1.41421356F, 1e-6F, "GDN first token output mismatch");
+        close(gdn.output[1], 2.12132034F, 1e-6F, "GDN second token output mismatch");
+        close(gdn.state[0], 2.0F, 1e-6F, "GDN final state first element mismatch");
+        close(gdn.state[1], 3.0F, 1e-6F, "GDN final state second element mismatch");
+
+        const std::array<float, 2> rectangular_query{1.0F, 0.0F};
+        const std::array<float, 2> rectangular_key{0.0F, 1.0F};
+        const std::array<float, 2> rectangular_value{0.0F, 0.0F};
+        const std::array<float, 2> rectangular_gate{std::log(2.0F), std::log(0.5F)};
+        const std::array<float, 1> rectangular_beta{0.0F};
+        const std::array<float, 4> rectangular_state{1.0F, 2.0F, 3.0F, 4.0F};
+        const auto rectangular = doryx::gated_delta_net(
+            rectangular_query, rectangular_key, rectangular_value,
+            rectangular_gate, rectangular_beta, rectangular_state, 1, 2, 2);
+        close(rectangular.state[0], 2.0F, 1e-6F, "GDN per-key decay mismatch");
+        close(rectangular.state[1], 4.0F, 1e-6F, "GDN per-key decay mismatch");
+        close(rectangular.state[2], 1.5F, 1e-6F, "GDN rectangular state mismatch");
+        close(rectangular.state[3], 2.0F, 1e-6F, "GDN rectangular state mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
@@ -133,7 +160,7 @@ int main() {
         close(result.back(), 490.5F, 1e-6F, "Matvec last output mismatch");
 
         std::filesystem::remove(path);
-        std::cout << "CPU reference transformer and GGUF operator tests passed.\n";
+        std::cout << "CPU reference transformer, GDN and GGUF operator tests passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
