@@ -27,7 +27,9 @@ DoryX provides correctness-first CPU reference primitives:
   composes Dory2's post-convolution GDP path: split V/K/Q channels, normalize
   Q/K, construct the softplus decay and sigmoid beta gates, execute the
   multi-substep multi-head recurrence, apply the SiLU output gate, and perform
-  grouped RMSNorm. Returns token outputs and updated recurrent state.
+  grouped RMSNorm. Returns token outputs and updated recurrent state, converting
+  the recurrent cache between GGML's [heads, value_dim, key_dim] storage and
+  the row-major reference recurrence layout.
 - `gated_delta_net(query, key, value, gate, beta, initial_state, sequence, key_dim, value_dim)`:
   rectangular single-head GDN recurrence. Supports scalar gates [sequence] and
   per-key gates [sequence, key_dim], with state [key_dim, value_dim]. Returns
