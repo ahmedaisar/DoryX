@@ -372,15 +372,15 @@ GatedDeltaNetResult gated_delta_product(
         tokens > std::numeric_limits<std::size_t>::max() / (key_heads * key_dim)) {
         throw std::invalid_argument("GDP query dimensions exceed host limits");
     }
-    const std::size_t query_width = tokens * key_heads * key_dim;
+    const std::size_t row_width = key_heads * key_dim;
+    const std::size_t query_width = tokens * row_width;
     if (sequence > std::numeric_limits<std::size_t>::max() / row_width) {
         throw std::invalid_argument("GDP expanded query dimensions exceed host limits");
     }
     if (query.size() != query_width) {
         throw std::invalid_argument("GDP query tensor dimensions are inconsistent");
     }
-    std::vector<float> expanded_query(sequence * key_heads * key_dim);
-    const std::size_t row_width = key_heads * key_dim;
+    std::vector<float> expanded_query(sequence * row_width);
     for (std::size_t token = 0; token < tokens; ++token) {
         for (std::size_t step = 0; step < substeps; ++step) {
             std::copy_n(query.begin() + static_cast<std::ptrdiff_t>(token * row_width),
