@@ -4,11 +4,14 @@
 #include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
 #include "doryx/gguf_storage.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
 #include "doryx/model_config.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -279,6 +282,32 @@ int main() {
     assert(tokens.element_count == 2);
 
     const auto storage = doryx::validate_gguf_storage(parsed, fixture.size());
+    const auto fixture_path = std::filesystem::temp_directory_path() / "doryx-tensor-row-test.gguf";
+    {
+        std::ofstream output(fixture_path, std::ios::binary | std::ios::trunc);
+        output.write(fixture.data(), static_cast<std::streamsize>(fixture.size()));
+        assert(output.good());
+    }
+    const auto row_zero = doryx::read_gguf_tensor_row(fixture_path, parsed, "embedding.weight", 0);
+    const auto row_two = doryx::read_gguf_tensor_row(fixture_path, parsed, "embedding.weight", 2);
+    assert(row_zero.size() == 8);
+    assert(row_two.size() == 8);
+    assert(std::all_of(row_zero.begin(), row_zero.end(), [](auto byte) { return byte == std::byte{0}; }));
+    bool row_out_of_range = false;
+    try {
+        static_cast<void>(doryx::read_gguf_tensor_row(fixture_path, parsed, "embedding.weight", 3));
+    } catch (const std::out_of_range&) {
+        row_out_of_range = true;
+    }
+    assert(row_out_of_range);
+    bool missing_tensor = false;
+    try {
+        static_cast<void>(doryx::read_gguf_tensor_row(fixture_path, parsed, "missing.weight", 0));
+    } catch (const std::invalid_argument&) {
+        missing_tensor = true;
+    }
+    assert(missing_tensor);
+    std::filesystem::remove(fixture_path);
     assert(storage.valid());
     assert(storage.validated_tensors == 1);
     assert(storage.known_tensor_bytes == 24);
