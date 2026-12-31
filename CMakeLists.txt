@@ -4,7 +4,7 @@ project(DoryX VERSION 0.1.0 LANGUAGES CXX)
 
 option(DORYX_BUILD_TESTS "Build DoryX tests" ON)
 
-add_library(doryx_core src/backend.cpp src/gguf_reader.cpp)
+add_library(doryx_core src/backend.cpp src/gguf_reader.cpp src/dory2_gguf_adapter.cpp)
 target_include_directories(doryx_core PUBLIC include)
 target_compile_features(doryx_core PUBLIC cxx_std_20)
 
