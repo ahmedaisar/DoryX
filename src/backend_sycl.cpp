@@ -433,7 +433,7 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                 });
                 queue.wait_and_throw();
 
-                auto values = buffer.get_host_access<sycl::access::mode::read>();
+                sycl::host_accessor<int, 1, sycl::access::mode::read> values{buffer};
                 for (std::size_t i = 0; i < 4; ++i) {
                     if (values[i] != static_cast<int>(i + 1)) {
                         detail = "Intel Level Zero compute smoke test returned an incorrect result";
