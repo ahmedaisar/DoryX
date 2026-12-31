@@ -118,7 +118,7 @@ struct GatedDeltaNetResult {
     std::size_t key_dim,
     std::size_t value_dim);
 
-// Dory2 GDP core over post-convolution channels. conv layout per token is
+// Dory2 GDP core over post-convolution, post-SiLU channels. conv layout per token is
 // [steps * value_heads * value_head_dim, steps * key_heads * key_head_dim,
 //  key_heads * key_head_dim]. z and norm_weight use [value_heads, value_head_dim].
 // initial_state and returned state use GGML cache order [value_heads, value_head_dim, key_head_dim].
