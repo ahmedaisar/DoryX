@@ -440,7 +440,9 @@ GatedDeltaNetResult dory2_gdp_core(
     const std::size_t state_width = product(value_heads, product(key_head_dim, value_head_dim));
     const std::size_t stepped_key_width = product(steps, key_width);
     const std::size_t stepped_value_width = product(steps, value_width);
-    if (stepped_value_width > std::numeric_limits<std::size_t>::max() - stepped_key_width - key_width) {
+    const std::size_t maximum = std::numeric_limits<std::size_t>::max();
+    if (stepped_key_width > maximum - key_width ||
+        stepped_value_width > maximum - (stepped_key_width + key_width)) {
         throw std::overflow_error("Dory2 GDP convolution width exceeds host limits");
     }
     const std::size_t conv_width = stepped_value_width + stepped_key_width + key_width;
