@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -467,7 +469,71 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     return false;
                 }
             }
-            detail = "SYCL Level Zero allocation, compute and GDP parity passed on " +
+            const auto check_matmul = [&](const std::string& name,
+                const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
+                const std::vector<std::byte>& encoded, const std::vector<float>& input,
+                const std::vector<float>& bias, const std::vector<float>& expected) {
+                const auto path = std::filesystem::temp_directory_path() / name;
+                {
+                    std::ofstream file_stream(path, std::ios::binary | std::ios::trunc);
+                    file_stream.write(reinterpret_cast<const char*>(encoded.data()),
+                        static_cast<std::streamsize>(encoded.size()));
+                    if (!file_stream.good()) throw std::runtime_error("Unable to create SYCL matmul fixture");
+                }
+                GgufFile fixture;
+                fixture.data_offset = 0;
+                GgufTensorInfo tensor;
+                tensor.name = "weight";
+                tensor.dimensions = dimensions;
+                tensor.tensor_type = type;
+                tensor.offset = 0;
+                fixture.tensors.push_back(tensor);
+                const auto reference = gguf_matmul(path, fixture, "weight", input, 1, bias);
+                const auto accelerated = gguf_matmul_sycl(path, fixture, "weight", input, 1, bias);
+                std::filesystem::remove(path);
+                if (reference.size() != expected.size() || accelerated.size() != expected.size()) return false;
+                for (std::size_t i = 0; i < expected.size(); ++i) {
+                    if (std::abs(reference[i] - expected[i]) > 1e-4F ||
+                        std::abs(accelerated[i] - reference[i]) > 1e-3F) return false;
+                }
+                return true;
+            };
+
+            const std::array<float, 4> f32_weights{1.0F, 2.0F, 3.0F, 4.0F};
+            std::vector<std::byte> f32_encoded(sizeof(f32_weights));
+            std::memcpy(f32_encoded.data(), f32_weights.data(), sizeof(f32_weights));
+            if (!check_matmul("doryx-sycl-f32-smoke.bin", 0, {2, 2}, f32_encoded,
+                {1.0F, 2.0F}, {0.5F, -0.5F}, {5.5F, 10.5F})) {
+                detail = "SYCL F32 matmul differs from the CPU reference";
+                return false;
+            }
+
+            std::vector<std::byte> q4k_encoded(144, std::byte{0x88});
+            q4k_encoded[0] = std::byte{0x00};
+            q4k_encoded[1] = std::byte{0x3c};
+            q4k_encoded[2] = std::byte{0x00};
+            q4k_encoded[3] = std::byte{0x00};
+            for (std::size_t i = 4; i < 16; ++i) q4k_encoded[i] = std::byte{1};
+            const std::vector<float> ones(256, 1.0F);
+            if (!check_matmul("doryx-sycl-q4k-smoke.bin", 12, {256, 1}, q4k_encoded,
+                ones, {}, {2048.0F})) {
+                detail = "SYCL Q4_K matmul differs from the CPU reference";
+                return false;
+            }
+
+            std::vector<std::byte> q6k_encoded(210, std::byte{0});
+            for (std::size_t i = 0; i < 128; ++i) q6k_encoded[i] = std::byte{0x11};
+            for (std::size_t i = 128; i < 192; ++i) q6k_encoded[i] = std::byte{0xaa};
+            for (std::size_t i = 192; i < 208; ++i) q6k_encoded[i] = std::byte{1};
+            q6k_encoded[208] = std::byte{0x00};
+            q6k_encoded[209] = std::byte{0x3c};
+            if (!check_matmul("doryx-sycl-q6k-smoke.bin", 14, {256, 1}, q6k_encoded,
+                ones, {}, {256.0F})) {
+                detail = "SYCL Q6_K matmul differs from the CPU reference";
+                return false;
+            }
+
+            detail = "SYCL Level Zero GDP and F32/Q4_K/Q6_K matmul parity passed on " +
                 device.get_info<sycl::info::device::name>() + " (driver " +
                 device.get_info<sycl::info::device::driver_version>() + ")";
             return true;
