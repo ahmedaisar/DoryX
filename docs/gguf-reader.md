@@ -23,8 +23,8 @@ The inspector prints file version, alignment, tensor-data offset, metadata value
 - GGUF versions 2 and 3, little-endian.
 - Scalar metadata values and strings.
 - Homogeneous arrays; fixed-width arrays and string arrays are skipped safely and represented as summaries.
-- Tensor descriptors with one to four dimensions.
-- Explicit bounds checks for header fields, strings, arrays, tensor descriptors, and tensor offsets.
+- Tensor descriptors with zero to four dimensions (matching GGML's scalar-tensor representation).
+- Explicit bounds checks for header fields, strings, arrays, tensor descriptors, and tensor offsets; rejects duplicate names and unaligned offsets.
 - Configured limits on metadata/tensor counts and string lengths to avoid unbounded allocation.
 
 The reader deliberately does not interpret GGML tensor type codes or calculate quantized tensor byte sizes yet. It also does not support big-endian GGUF, nested arrays, or tensor data loading. Unsupported/corrupt input fails with an error rather than silently guessing.
