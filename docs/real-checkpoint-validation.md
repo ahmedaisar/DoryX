@@ -24,3 +24,20 @@ bash scripts/validate-dory2-checkpoint.sh /path/to/model.gguf /tmp/dory2-report.
 
 The model is distributed under OpenMDW License Agreement 1.1. Review the
 upstream model repository's LICENSE and NOTICE before redistribution.
+
+
+## Sampled numerical decoding
+
+The real-checkpoint script also runs `doryx-gguf-inspect --dory2 --decode-samples`.
+For every tensor whose GGML type has a DoryX CPU decoder, it reads and decodes the
+first and last logical row (one row when the tensor has only one row). This keeps
+the validation bounded while touching every supported tensor descriptor and
+checking representative data from both ends of each tensor.
+
+The report includes decoded tensor/row/value counts and the aggregate finite value
+range. Any NaN or infinity is a hard failure. Any tensor using a GGML type without
+a DoryX decoder is reported by type and causes sampled validation to fail; no
+approximation or CPU/GPU fallback is implied.
+
+This is a sampled decoder-integrity check, not exhaustive validation of every
+weight value and not a numerical inference/parity test against a full model.

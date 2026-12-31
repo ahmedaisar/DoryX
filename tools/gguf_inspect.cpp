@@ -3,29 +3,127 @@
 #include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
 #include "doryx/gguf_storage.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
+#include "doryx/gguf_dequantize.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <map>
 #include <string_view>
 #include <type_traits>
 #include <variant>
 
+namespace {
+bool supported_dequant_type(const std::uint32_t type) {
+    switch (type) {
+    case 0: case 1: case 2: case 3: case 6: case 7: case 8:
+    case 12: case 13: case 14: case 30:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::uint64_t tensor_row_count(const doryx::GgufTensorInfo& tensor) {
+    std::uint64_t rows = 1;
+    for (std::size_t i = 1; i < tensor.dimensions.size(); ++i) {
+        if (tensor.dimensions[i] == 0 ||
+            rows > std::numeric_limits<std::uint64_t>::max() / tensor.dimensions[i]) {
+            throw std::runtime_error("Invalid or overflowing row count for tensor " + tensor.name);
+        }
+        rows *= tensor.dimensions[i];
+    }
+    return rows;
+}
+
+void validate_sampled_decoding(const std::filesystem::path& path, const doryx::GgufFile& model) {
+    std::map<std::uint32_t, std::uint64_t> unsupported_by_type;
+    std::uint64_t decoded_tensors = 0;
+    std::uint64_t decoded_rows = 0;
+    std::uint64_t decoded_values = 0;
+    float global_min = std::numeric_limits<float>::infinity();
+    float global_max = -std::numeric_limits<float>::infinity();
+
+    for (const auto& tensor : model.tensors) {
+        if (!supported_dequant_type(tensor.tensor_type)) {
+            ++unsupported_by_type[tensor.tensor_type];
+            continue;
+        }
+        if (tensor.dimensions.empty()) {
+            throw std::runtime_error("Tensor has no dimensions: " + tensor.name);
+        }
+        const auto rows = tensor_row_count(tensor);
+        const auto last = rows - 1;
+        const std::uint64_t sample_indices[] = {0, last};
+        const std::size_t sample_count = rows == 1 ? 1 : 2;
+        for (std::size_t sample = 0; sample < sample_count; ++sample) {
+            const auto encoded = doryx::read_gguf_tensor_row(path, model, tensor.name,
+                                                             sample_indices[sample]);
+            const auto values = doryx::dequantize_gguf_tensor_row(model, tensor.name, encoded);
+            for (const float value : values) {
+                if (!std::isfinite(value)) {
+                    throw std::runtime_error("Non-finite decoded value in tensor " + tensor.name);
+                }
+                global_min = std::min(global_min, value);
+                global_max = std::max(global_max, value);
+                ++decoded_values;
+            }
+            ++decoded_rows;
+        }
+        ++decoded_tensors;
+    }
+
+    std::cout << "\nSampled tensor dequantization: "
+              << (unsupported_by_type.empty() ? "all tensor types supported" : "partial - unsupported types present") << '\n'
+              << "Decoded tensors: " << decoded_tensors << '\n'
+              << "Decoded rows: " << decoded_rows << '\n'
+              << "Decoded values: " << decoded_values << '\n';
+    if (decoded_values != 0) {
+        std::cout << "Decoded value range: [" << global_min << ", " << global_max << "]\n";
+    }
+    std::uint64_t unsupported_tensors = 0;
+    for (const auto& [type, count] : unsupported_by_type) {
+        unsupported_tensors += count;
+        std::cout << "Unsupported dequantization type " << type << ": " << count << " tensors\n";
+    }
+    std::cout << "Unsupported tensors: " << unsupported_tensors << '\n';
+    if (decoded_tensors == 0 || unsupported_tensors != 0) {
+        throw std::runtime_error("Sampled dequantization did not cover every tensor type in the checkpoint");
+    }
+}
+} // namespace
+
 int main(int argc, char** argv) {
-    const bool validate_dory2 = argc == 3 && std::string_view{argv[1]} == "--dory2";
-    if ((!validate_dory2 && argc != 2) || (validate_dory2 && argc != 3)) {
-        std::cerr << "Usage: doryx-gguf-inspect [--dory2] <model.gguf>\n";
+    bool validate_dory2 = false;
+    bool decode_samples = false;
+    const char* input_path = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg{argv[i]};
+        if (arg == "--dory2") validate_dory2 = true;
+        else if (arg == "--decode-samples") decode_samples = true;
+        else if (!arg.empty() && arg.front() == '-') {
+            std::cerr << "Unknown option: " << arg << '\n';
+            return 2;
+        } else if (input_path == nullptr) input_path = argv[i];
+        else {
+            std::cerr << "Only one input GGUF path may be supplied\n";
+            return 2;
+        }
+    }
+    if (input_path == nullptr) {
+        std::cerr << "Usage: doryx-gguf-inspect [--dory2] [--decode-samples] <model.gguf>\n";
         return 2;
     }
 
-    const char* input_path = argv[validate_dory2 ? 2 : 1];
     try {
         const std::filesystem::path path{input_path};
         const auto file_size = std::filesystem::file_size(path);
         std::ifstream input(path, std::ios::binary);
-        if (!input) {
-            throw std::runtime_error("Unable to open input file");
-        }
+        if (!input) throw std::runtime_error("Unable to open input file");
 
         const auto model = doryx::GgufReader::read(input, file_size);
         std::cout << "GGUF version: " << model.version << '\n'
@@ -61,12 +159,8 @@ int main(int argc, char** argv) {
                       << "Missing required: " << inventory.missing_required.size() << '\n'
                       << "Missing optional: " << inventory.missing_optional.size() << '\n'
                       << "Shape mismatches: " << inventory.shape_mismatches.size() << '\n';
-            for (const auto& name : inventory.missing_required) {
-                std::cout << "  MISSING " << name << '\n';
-            }
-            for (const auto& name : inventory.missing_optional) {
-                std::cout << "  optional " << name << '\n';
-            }
+            for (const auto& name : inventory.missing_required) std::cout << "  MISSING " << name << '\n';
+            for (const auto& name : inventory.missing_optional) std::cout << "  optional " << name << '\n';
             for (const auto& mismatch : inventory.shape_mismatches) {
                 std::cout << "  SHAPE " << mismatch.name << " expected [";
                 for (std::size_t i = 0; i < mismatch.expected.size(); ++i) {
@@ -80,26 +174,22 @@ int main(int argc, char** argv) {
                 }
                 std::cout << "]\n";
             }
-            if (!inventory.complete()) {
-                return 1;
-            }
+            if (!inventory.complete()) return 1;
         }
+
+        if (decode_samples) validate_sampled_decoding(path, model);
 
         std::cout << "\nMetadata\n";
         for (const auto& [key, value] : model.metadata) {
             std::cout << "  " << key << " = ";
             std::visit([](const auto& item) {
                 using T = std::decay_t<decltype(item)>;
-                if constexpr (std::is_same_v<T, std::string>) {
-                    std::cout << '"' << item << '"';
-                } else if constexpr (std::is_same_v<T, bool>) {
-                    std::cout << (item ? "true" : "false");
-                } else if constexpr (std::is_same_v<T, doryx::GgufArraySummary>) {
+                if constexpr (std::is_same_v<T, std::string>) std::cout << '"' << item << '"';
+                else if constexpr (std::is_same_v<T, bool>) std::cout << (item ? "true" : "false");
+                else if constexpr (std::is_same_v<T, doryx::GgufArraySummary>) {
                     std::cout << "array(type=" << static_cast<std::uint32_t>(item.element_type)
                               << ", count=" << item.element_count << ')';
-                } else {
-                    std::cout << item;
-                }
+                } else std::cout << item;
             }, value);
             std::cout << '\n';
         }
@@ -108,9 +198,7 @@ int main(int argc, char** argv) {
         for (const auto& tensor : model.tensors) {
             std::cout << "  " << tensor.name << " [";
             for (std::size_t i = 0; i < tensor.dimensions.size(); ++i) {
-                if (i != 0) {
-                    std::cout << ", ";
-                }
+                if (i != 0) std::cout << ", ";
                 std::cout << tensor.dimensions[i];
             }
             std::cout << "] type=" << tensor.tensor_type << " offset=" << tensor.offset << '\n';
