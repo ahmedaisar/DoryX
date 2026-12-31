@@ -9,6 +9,7 @@ add_library(doryx_core
     src/gguf_storage.cpp
     src/gguf_tensor_reader.cpp
     src/gguf_dequantize.cpp
+    src/cpu_ops.cpp
     src/dory2_gguf_adapter.cpp
     src/dory2_tensor_inventory.cpp)
 target_include_directories(doryx_core PUBLIC include)
@@ -29,4 +30,8 @@ if(DORYX_BUILD_TESTS)
     add_executable(doryx_k_quant_parity_tests tests/test_k_quant_parity.cpp)
     target_link_libraries(doryx_k_quant_parity_tests PRIVATE doryx_core)
     add_test(NAME doryx_k_quant_reference_parity COMMAND doryx_k_quant_parity_tests)
+
+    add_executable(doryx_cpu_ops_tests tests/test_cpu_ops.cpp)
+    target_link_libraries(doryx_cpu_ops_tests PRIVATE doryx_core)
+    add_test(NAME doryx_cpu_reference_ops COMMAND doryx_cpu_ops_tests)
 endif()
