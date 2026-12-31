@@ -6,6 +6,7 @@
 #include "doryx/gguf_tensor_reader.hpp"
 #include "doryx/gguf_dequantize.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
