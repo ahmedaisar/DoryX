@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -80,6 +81,122 @@ std::vector<float> rms_norm(
     for (std::size_t i = 0; i < input.size(); ++i) {
         if (!std::isfinite(weight[i])) throw std::invalid_argument("RMSNorm weight contains a non-finite value");
         output[i] = input[i] * inverse_rms * weight[i];
+    }
+    return output;
+}
+
+std::vector<float> relu2(const std::span<const float> input) {
+    if (input.empty()) throw std::invalid_argument("ReLU2 input must be non-empty");
+    std::vector<float> output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (!std::isfinite(input[i])) throw std::invalid_argument("ReLU2 input contains a non-finite value");
+        const float positive = std::max(input[i], 0.0F);
+        output[i] = positive * positive;
+        if (!std::isfinite(output[i])) throw std::overflow_error("ReLU2 produced a non-finite value");
+    }
+    return output;
+}
+
+std::vector<float> softmax(const std::span<const float> input) {
+    if (input.empty()) throw std::invalid_argument("Softmax input must be non-empty");
+    float maximum = -std::numeric_limits<float>::infinity();
+    for (const float value : input) {
+        if (!std::isfinite(value)) throw std::invalid_argument("Softmax input contains a non-finite value");
+        maximum = std::max(maximum, value);
+    }
+    std::vector<float> output(input.size());
+    double denominator = 0.0;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        output[i] = std::exp(input[i] - maximum);
+        denominator += output[i];
+    }
+    if (!(denominator > 0.0) || !std::isfinite(denominator)) {
+        throw std::runtime_error("Softmax normalization failed");
+    }
+    for (float& value : output) value = static_cast<float>(value / denominator);
+    return output;
+}
+
+std::vector<float> apply_rope(
+    const std::span<const float> input,
+    const std::uint64_t position,
+    const float theta,
+    const bool interleaved) {
+    if (input.empty() || input.size() % 2 != 0) {
+        throw std::invalid_argument("RoPE input width must be non-zero and even");
+    }
+    if (!(theta > 0.0F) || !std::isfinite(theta)) {
+        throw std::invalid_argument("RoPE theta must be finite and positive");
+    }
+    for (const float value : input) {
+        if (!std::isfinite(value)) throw std::invalid_argument("RoPE input contains a non-finite value");
+    }
+    const std::size_t half = input.size() / 2;
+    std::vector<float> output(input.begin(), input.end());
+    for (std::size_t i = 0; i < half; ++i) {
+        const std::size_t first = interleaved ? 2 * i : i;
+        const std::size_t second = interleaved ? 2 * i + 1 : i + half;
+        const double exponent = -2.0 * static_cast<double>(i) / static_cast<double>(input.size());
+        const double angle = static_cast<double>(position) * std::pow(static_cast<double>(theta), exponent);
+        const float cosine = static_cast<float>(std::cos(angle));
+        const float sine = static_cast<float>(std::sin(angle));
+        output[first] = input[first] * cosine - input[second] * sine;
+        output[second] = input[first] * sine + input[second] * cosine;
+    }
+    return output;
+}
+
+std::vector<float> gqa_attention(
+    const std::span<const float> query,
+    const std::span<const float> keys,
+    const std::span<const float> values,
+    const std::size_t query_heads,
+    const std::size_t kv_heads,
+    const std::size_t head_dim,
+    float scale) {
+    if (query_heads == 0 || kv_heads == 0 || head_dim == 0 || query_heads % kv_heads != 0) {
+        throw std::invalid_argument("GQA requires positive dimensions and query_heads divisible by kv_heads");
+    }
+    if (head_dim > std::numeric_limits<std::size_t>::max() / query_heads ||
+        head_dim > std::numeric_limits<std::size_t>::max() / kv_heads) {
+        throw std::overflow_error("GQA dimensions overflow host limits");
+    }
+    const std::size_t query_width = query_heads * head_dim;
+    const std::size_t kv_width = kv_heads * head_dim;
+    if (query.size() != query_width || keys.empty() || keys.size() != values.size() ||
+        keys.size() % kv_width != 0) {
+        throw std::invalid_argument("GQA tensor dimensions are inconsistent");
+    }
+    if (scale == 0.0F) scale = 1.0F / std::sqrt(static_cast<float>(head_dim));
+    if (!(scale > 0.0F) || !std::isfinite(scale)) {
+        throw std::invalid_argument("GQA scale must be finite and positive");
+    }
+    for (const float value : query) if (!std::isfinite(value)) throw std::invalid_argument("GQA query is non-finite");
+    for (const float value : keys) if (!std::isfinite(value)) throw std::invalid_argument("GQA key is non-finite");
+    for (const float value : values) if (!std::isfinite(value)) throw std::invalid_argument("GQA value is non-finite");
+
+    const std::size_t sequence = keys.size() / kv_width;
+    std::vector<float> output(query_width, 0.0F);
+    std::vector<float> scores(sequence);
+    const std::size_t queries_per_kv = query_heads / kv_heads;
+    for (std::size_t qh = 0; qh < query_heads; ++qh) {
+        const std::size_t kvh = qh / queries_per_kv;
+        for (std::size_t token = 0; token < sequence; ++token) {
+            double dot = 0.0;
+            const std::size_t key_offset = token * kv_width + kvh * head_dim;
+            const std::size_t query_offset = qh * head_dim;
+            for (std::size_t d = 0; d < head_dim; ++d) {
+                dot += static_cast<double>(query[query_offset + d]) * keys[key_offset + d];
+            }
+            scores[token] = static_cast<float>(dot * scale);
+        }
+        const auto probabilities = softmax(scores);
+        for (std::size_t token = 0; token < sequence; ++token) {
+            const std::size_t value_offset = token * kv_width + kvh * head_dim;
+            for (std::size_t d = 0; d < head_dim; ++d) {
+                output[qh * head_dim + d] += probabilities[token] * values[value_offset + d];
+            }
+        }
     }
     return output;
 }
