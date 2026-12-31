@@ -28,7 +28,7 @@ DoryX provides correctness-first CPU reference primitives:
   laid out as [kernel_size, channels] and executes the same rolling-history path.
 - `silu(input)`: numerically stable SiLU activation.
 - `dory2_gdp_core(convolved, z, alpha, a, beta_logits, initial_state, norm_weight, ...)`:
-  composes Dory2's post-convolution GDP path: split V/K/Q channels, normalize
+  composes Dory2's post-convolution, post-SiLU GDP path: split V/K/Q channels, normalize
   Q/K, construct the softplus decay and sigmoid beta gates, execute the
   multi-substep multi-head recurrence, apply the SiLU output gate, and perform
   grouped RMSNorm. Returns token outputs and updated recurrent state, converting
