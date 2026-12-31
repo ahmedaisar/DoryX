@@ -1,4 +1,5 @@
 #include "doryx/cpu_ops.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
 
 #include <array>
 #include <bit>
@@ -48,20 +49,25 @@ int main() {
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
             require(static_cast<bool>(output), "Unable to create matvec fixture");
-            for (const float value : std::array<float, 6>{1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F}) {
-                write_f32_le(output, value);
+            for (std::uint32_t row = 1; row <= 35; ++row) {
+                const float factor = static_cast<float>(row);
+                write_f32_le(output, factor);
+                write_f32_le(output, 2.0F * factor);
+                write_f32_le(output, 3.0F * factor);
             }
         }
 
         doryx::GgufFile file;
         file.data_offset = 0;
-        file.tensors.push_back({"matrix", {3, 2}, 0, 0});
+        file.tensors.push_back({"matrix", {3, 35}, 0, 0});
         const std::array<float, 3> vector{1.0F, 2.0F, 3.0F};
-        const std::array<float, 2> bias{0.5F, -1.0F};
+        const std::vector<float> bias(35, 0.5F);
+        const auto tail = doryx::read_gguf_tensor_rows(path, file, "matrix", 30, 5);
+        require(tail.size() == 60, "Batched row reader byte count mismatch");
         const auto result = doryx::gguf_matvec(path, file, "matrix", vector, bias);
-        require(result.size() == 2, "Matvec output width mismatch");
-        close(result[0], 14.5F, 1e-6F, "Matvec first output mismatch");
-        close(result[1], 31.0F, 1e-6F, "Matvec second output mismatch");
+        require(result.size() == 35, "Matvec output width mismatch");
+        close(result.front(), 14.5F, 1e-6F, "Matvec first output mismatch");
+        close(result.back(), 490.5F, 1e-6F, "Matvec last output mismatch");
 
         std::filesystem::remove(path);
         std::cout << "CPU reference RMSNorm and GGUF matvec tests passed.\n";
