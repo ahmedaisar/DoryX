@@ -91,6 +91,22 @@ struct GatedDeltaNetResult {
     std::size_t key_dim,
     std::size_t value_dim);
 
+// Execute several recurrent product substeps per token and retain only the
+// final substep output for each token, matching Dory2's GDP graph slicing.
+[[nodiscard]] GatedDeltaNetResult gated_delta_product(
+    std::span<const float> query,
+    std::span<const float> key,
+    std::span<const float> value,
+    std::span<const float> gate,
+    std::span<const float> beta,
+    std::span<const float> initial_state,
+    std::size_t tokens,
+    std::size_t substeps,
+    std::size_t key_heads,
+    std::size_t value_heads,
+    std::size_t key_dim,
+    std::size_t value_dim);
+
 // Single-head rectangular Gated Delta Net reference recurrence. Gates are
 // either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
 // State is row-major [key_dim, value_dim]. Outputs use post-update state.
