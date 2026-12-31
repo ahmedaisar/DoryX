@@ -97,6 +97,60 @@ std::vector<float> relu2(const std::span<const float> input) {
     return output;
 }
 
+std::vector<float> sigmoid(const std::span<const float> input) {
+    if (input.empty()) throw std::invalid_argument("Sigmoid input must be non-empty");
+    std::vector<float> output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const float x = input[i];
+        if (!std::isfinite(x)) throw std::invalid_argument("Sigmoid input contains a non-finite value");
+        if (x >= 0.0F) {
+            output[i] = 1.0F / (1.0F + std::exp(-x));
+        } else {
+            const float exponential = std::exp(x);
+            output[i] = exponential / (1.0F + exponential);
+        }
+    }
+    return output;
+}
+
+std::vector<float> softplus(const std::span<const float> input) {
+    if (input.empty()) throw std::invalid_argument("Softplus input must be non-empty");
+    std::vector<float> output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        if (!std::isfinite(input[i])) throw std::invalid_argument("Softplus input contains a non-finite value");
+        output[i] = std::max(input[i], 0.0F) + std::log1p(std::exp(-std::abs(input[i])));
+    }
+    return output;
+}
+
+std::vector<float> l2_normalize_rows(
+    const std::span<const float> input,
+    const std::size_t rows,
+    const std::size_t width,
+    const float epsilon) {
+    if (rows == 0 || width == 0 ||
+        rows > std::numeric_limits<std::size_t>::max() / width ||
+        input.size() != rows * width ||
+        !(epsilon > 0.0F) || !std::isfinite(epsilon)) {
+        throw std::invalid_argument("L2 normalization dimensions and epsilon are invalid");
+    }
+    std::vector<float> output(input.size());
+    for (std::size_t row = 0; row < rows; ++row) {
+        double sum_squares = 0.0;
+        for (std::size_t column = 0; column < width; ++column) {
+            const float value = input[row * width + column];
+            if (!std::isfinite(value)) throw std::invalid_argument("L2 normalization input is non-finite");
+            sum_squares += static_cast<double>(value) * value;
+        }
+        const float inverse_norm = 1.0F /
+            std::sqrt(static_cast<float>(sum_squares) + epsilon);
+        for (std::size_t column = 0; column < width; ++column) {
+            output[row * width + column] = input[row * width + column] * inverse_norm;
+        }
+    }
+    return output;
+}
+
 std::vector<float> softmax(const std::span<const float> input) {
     if (input.empty()) throw std::invalid_argument("Softmax input must be non-empty");
     float maximum = -std::numeric_limits<float>::infinity();
