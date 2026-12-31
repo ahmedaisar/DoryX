@@ -24,6 +24,8 @@ DoryX provides correctness-first CPU reference primitives:
 - `causal_conv1d(input, kernel, history, sequence, channels, kernel_size)`:
   depthwise causal cross-correlation with explicit rolling history. Kernel layout
   is [channels, kernel_size]; history is [kernel_size - 1, channels].
+- `gguf_causal_conv1d(...)`: loads the convolution kernel from a GGUF tensor
+  laid out as [kernel_size, channels] and executes the same rolling-history path.
 - `silu(input)`: numerically stable SiLU activation.
 - `dory2_gdp_core(convolved, z, alpha, a, beta_logits, initial_state, norm_weight, ...)`:
   composes Dory2's post-convolution GDP path: split V/K/Q channels, normalize
