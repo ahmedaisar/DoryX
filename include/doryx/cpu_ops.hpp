@@ -156,6 +156,18 @@ struct GatedDeltaNetResult {
     std::size_t value_dim);
 #endif
 
+#ifdef DORYX_ENABLE_SYCL
+// Explicit Level Zero GGUF matrix multiplication. Supports F32, F16, BF16,
+// Q4_K and Q6_K weight rows; unsupported formats fail without CPU fallback.
+[[nodiscard]] std::vector<float> gguf_matmul_sycl(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    std::string_view tensor_name,
+    std::span<const float> input,
+    std::size_t sequence,
+    std::span<const float> bias = {});
+#endif
+
 // Single-head rectangular Gated Delta Net reference recurrence. Gates are
 // either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
 // State is row-major [key_dim, value_dim]. Outputs use post-update state.
