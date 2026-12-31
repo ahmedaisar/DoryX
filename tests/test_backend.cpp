@@ -210,8 +210,16 @@ int main() {
     }
     const auto complete_inventory = doryx::inspect_dory2_tensors(adapted, tensor_file);
     assert(complete_inventory.complete());
-    assert(complete_inventory.missing_optional.size() == 1);
-    assert(complete_inventory.missing_optional[0] == "output.weight");
+    assert(complete_inventory.missing_optional.size() == 3);
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "output.weight") !=
+           complete_inventory.missing_optional.end());
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "loop_input_mix.weight") !=
+           complete_inventory.missing_optional.end());
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "loop_input_mix.bias") !=
+           complete_inventory.missing_optional.end());
     assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
                      "blk.14.ssm_a") != complete_inventory.required.end());
     assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
