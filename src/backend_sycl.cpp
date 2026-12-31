@@ -160,7 +160,16 @@ std::vector<BackendInfo> discover_backends() {
     std::vector<BackendInfo> result{
         {BackendKind::cpu_reference, true, "CPU reference", "host", "", "Correctness/reference operators only"}
     };
-    const auto devices = intel_level_zero_devices();
+    std::vector<sycl::device> devices;
+    try {
+        devices = intel_level_zero_devices();
+    } catch (const sycl::exception& error) {
+        result.push_back({
+            BackendKind::sycl_level_zero, false, "Intel GPU (SYCL Level Zero)",
+            "Intel", "", std::string{"SYCL discovery failed: "} + error.what()
+        });
+        return result;
+    }
     if (devices.empty()) {
         result.push_back({
             BackendKind::sycl_level_zero, false, "Intel GPU (SYCL Level Zero)",
@@ -414,7 +423,13 @@ std::vector<float> gguf_matmul_sycl(
 }
 
 bool sycl_level_zero_smoke_test(std::string& detail) {
-    const auto devices = intel_level_zero_devices();
+    std::vector<sycl::device> devices;
+    try {
+        devices = intel_level_zero_devices();
+    } catch (const sycl::exception& error) {
+        detail = std::string{"SYCL device discovery failed: "} + error.what();
+        return false;
+    }
     if (devices.empty()) {
         detail = "No Intel GPU available through SYCL Level Zero; CPU fallback is disabled";
         return false;
