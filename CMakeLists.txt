@@ -4,12 +4,15 @@ project(DoryX VERSION 0.1.0 LANGUAGES CXX)
 
 option(DORYX_BUILD_TESTS "Build DoryX tests" ON)
 
-add_library(doryx_core src/backend.cpp)
+add_library(doryx_core src/backend.cpp src/gguf_reader.cpp)
 target_include_directories(doryx_core PUBLIC include)
 target_compile_features(doryx_core PUBLIC cxx_std_20)
 
 add_executable(doryx src/main.cpp)
 target_link_libraries(doryx PRIVATE doryx_core)
+
+add_executable(doryx-gguf-inspect tools/gguf_inspect.cpp)
+target_link_libraries(doryx-gguf-inspect PRIVATE doryx_core)
 
 if(DORYX_BUILD_TESTS)
     enable_testing()

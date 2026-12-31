@@ -21,6 +21,18 @@ Early research and feasibility stage. No claim of working Dory inference, Xe-LPG
 - Preserve a reference path for correctness comparisons.
 - Treat performance estimates as hypotheses until benchmarked on target hardware.
 
+## Inspect a GGUF file
+
+The current development build includes a metadata-only inspector:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
+./build/doryx-gguf-inspect /path/to/model.gguf
+```
+
+It reports GGUF metadata and tensor descriptors without loading tensor payloads. The reader currently accepts little-endian GGUF v2/v3 and rejects malformed or unsupported files. See [GGUF reader limitations](docs/gguf-reader.md) before using it on production model files.
+
 ## Documentation
 
-See [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Development](docs/development.md).
+See [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), [Development](docs/development.md), [Dory2 model facts](docs/dory2-model.md), [Reference runtime](docs/reference-runtime.md), and [GGUF reader](docs/gguf-reader.md).
