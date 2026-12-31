@@ -1,5 +1,6 @@
 #include "doryx/gguf_dequantize.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -25,7 +26,7 @@ float fp16(std::uint16_t h) {
             int shift = 0;
             do { mant <<= 1U; ++shift; } while ((mant & 1024U) == 0);
             mant &= 1023U;
-            bits = sign | (static_cast<std::uint32_t>(112 - shift) << 23U) | (mant << 13U);
+            bits = sign | (static_cast<std::uint32_t>(113 - shift) << 23U) | (mant << 13U);
         }
     } else if (exp == 31) bits = sign | 0x7f800000U | (mant << 13U);
     else bits = sign | ((exp + 112U) << 23U) | (mant << 13U);
@@ -118,6 +119,7 @@ void compare(std::uint32_t type, std::size_t block_bytes,
         for (auto& v : encoded) v = static_cast<std::byte>(bytes(rng));
         // Keep half-precision global scales finite and bounded.
         encoded[0] = std::byte{0x00}; encoded[1] = std::byte{0x3c};
+        encoded[2] = std::byte{0x00}; encoded[3] = std::byte{0x3c};
         encoded[block_bytes] = std::byte{0x00}; encoded[block_bytes + 1] = std::byte{0x3c};
         doryx::GgufFile file;
         file.tensors.push_back({ "weight", {512}, type, 0 });
