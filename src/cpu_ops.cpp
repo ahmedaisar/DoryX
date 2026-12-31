@@ -201,6 +201,92 @@ std::vector<float> gqa_attention(
     return output;
 }
 
+GatedDeltaNetResult gated_delta_net(
+    const std::span<const float> query,
+    const std::span<const float> key,
+    const std::span<const float> value,
+    const std::span<const float> gate,
+    const std::span<const float> beta,
+    const std::span<const float> initial_state,
+    const std::size_t sequence,
+    const std::size_t key_dim,
+    const std::size_t value_dim) {
+    if (sequence == 0 || key_dim == 0 || value_dim == 0 ||
+        key_dim > std::numeric_limits<std::size_t>::max() / sequence ||
+        value_dim > std::numeric_limits<std::size_t>::max() / sequence ||
+        key_dim > std::numeric_limits<std::size_t>::max() / value_dim) {
+        throw std::invalid_argument("GDN dimensions must be positive and fit host limits");
+    }
+    const std::size_t sequence_keys = sequence * key_dim;
+    const std::size_t sequence_values = sequence * value_dim;
+    const std::size_t state_size = key_dim * value_dim;
+    const bool per_key_gate = gate.size() == sequence * key_dim;
+    if (query.size() != sequence_keys || key.size() != sequence_keys ||
+        value.size() != sequence_values || beta.size() != sequence ||
+        (!per_key_gate && gate.size() != sequence) || initial_state.size() != state_size) {
+        throw std::invalid_argument("GDN tensor dimensions are inconsistent");
+    }
+    const auto require_finite = [](const std::span<const float> data, const char* label) {
+        for (const float item : data) {
+            if (!std::isfinite(item)) throw std::invalid_argument(std::string{"GDN "} + label + " contains a non-finite value");
+        }
+    };
+    require_finite(query, "query");
+    require_finite(key, "key");
+    require_finite(value, "value");
+    require_finite(gate, "gate");
+    require_finite(beta, "beta");
+    require_finite(initial_state, "initial state");
+
+    GatedDeltaNetResult result;
+    result.output.resize(sequence_values);
+    result.state.assign(initial_state.begin(), initial_state.end());
+    std::vector<float> delta(value_dim);
+    const float scale = 1.0F / std::sqrt(static_cast<float>(key_dim));
+
+    for (std::size_t token = 0; token < sequence; ++token) {
+        if (per_key_gate) {
+            for (std::size_t i = 0; i < key_dim; ++i) {
+                const float decay = std::exp(gate[token * key_dim + i]);
+                if (!std::isfinite(decay)) throw std::overflow_error("GDN gate exponential overflow");
+                for (std::size_t j = 0; j < value_dim; ++j) {
+                    result.state[i * value_dim + j] *= decay;
+                }
+            }
+        } else {
+            const float decay = std::exp(gate[token]);
+            if (!std::isfinite(decay)) throw std::overflow_error("GDN gate exponential overflow");
+            for (float& item : result.state) item *= decay;
+        }
+
+        const float* key_row = key.data() + token * key_dim;
+        const float* value_row = value.data() + token * value_dim;
+        const float* query_row = query.data() + token * key_dim;
+        for (std::size_t j = 0; j < value_dim; ++j) {
+            float prediction = 0.0F;
+            for (std::size_t i = 0; i < key_dim; ++i) {
+                prediction += result.state[i * value_dim + j] * key_row[i];
+            }
+            delta[j] = (value_row[j] - prediction) * beta[token];
+        }
+        for (std::size_t i = 0; i < key_dim; ++i) {
+            for (std::size_t j = 0; j < value_dim; ++j) {
+                result.state[i * value_dim + j] += key_row[i] * delta[j];
+            }
+        }
+        for (std::size_t j = 0; j < value_dim; ++j) {
+            float attended = 0.0F;
+            for (std::size_t i = 0; i < key_dim; ++i) {
+                attended += result.state[i * value_dim + j] * query_row[i];
+            }
+            result.output[token * value_dim + j] = attended * scale;
+        }
+    }
+    require_finite(result.output, "output");
+    require_finite(result.state, "final state");
+    return result;
+}
+
 std::vector<float> gguf_matvec(
     const std::filesystem::path& path,
     const GgufFile& file,
