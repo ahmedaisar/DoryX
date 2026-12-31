@@ -24,6 +24,22 @@ The Dory2 integration describes:
 
 The prerequisite rectangular GDN change is material: Dory2 GDP uses unequal key/value state dimensions (the PR description identifies `S_k=64` and `S_v=32`). DoryX must not model GDP as a square-state GDN operation.
 
+## Model metadata and operator mapping recovered from the pinned source
+
+The pinned converter and loader expose the following model-specific GGUF metadata. These are verified names from `conversion/dory2.py` and `src/models/dory2.cpp`, not guessed from the public layer-count summary:
+
+- Input, recurrent, and output layer counts; configured recurrent loop count.
+- Physical layer pattern, with `M` = GDP/linear-attention, `*` = full attention, and `-` = MLP.
+- Recurrent KV-cache mode (`per_loop` or `last_loop`).
+- Loop-conditioning hidden size, maximum loops, adapter rank, and input-mixing flag.
+- Convolution kernel, inner size, state size, timestep rank, group count, and Householder count.
+
+The converter also enforces `relu2` activation and separate Q/K/V projections (QKV fusion is rejected). It transforms `A_log` as `-exp(A_log)`, maps `dt_bias` to the SSM timestep bias, and squeezes the singleton convolution weight dimension. These transformations must be preserved by any DoryX GGUF adapter.
+
+The model loader expands the physical recurrent block once per configured loop into virtual execution layers while sharing physical weights. For recurrent attention, `last_loop` maps attention KV cache entries back to the physical layer; GDP and convolution recurrent state remain per virtual execution layer. Do not generalise this cache sharing to GDP state.
+
+The graph builds a conditioning embedding from loop progress and loop budget. Each recurrent pass receives the prior state plus the saved input-block output; the updated state is blended using a learned state-update gate and loop exit gate. GDP combines projected Q/K/V and gate tensors with convolution state and a rectangular recurrent state. The implementation uses a ReLU-squared MLP path.
+
 ## Reproduction protocol
 
 1. Clone the pinned repository revision, not a moving branch head.
