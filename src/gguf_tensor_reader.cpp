@@ -2,6 +2,7 @@
 
 #include "doryx/gguf_storage.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
