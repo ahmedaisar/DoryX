@@ -4,6 +4,7 @@
 #include <bit>
 #include <limits>
 #include <stdexcept>
+#include <unordered_set>
 #include <type_traits>
 #include <utility>
 
@@ -231,7 +232,7 @@ GgufFile GgufReader::read(std::istream& input, const std::uint64_t file_size) {
 
     for (std::uint64_t i = 0; i < metadata_count; ++i) {
         auto key = read_string(input, file_size);
-        if (key.empty() || key.size() > 65535) {
+        if (key.empty() || key.size() > 65535 || key.find('\\0') != std::string::npos) {
             throw std::runtime_error("GGUF: invalid metadata key length");
         }
         const auto type = read_value_type(input, file_size);
@@ -254,21 +255,23 @@ GgufFile GgufReader::read(std::istream& input, const std::uint64_t file_size) {
     }
 
     result.tensors.reserve(static_cast<std::size_t>(tensor_count));
+    std::unordered_set<std::string> tensor_names;
     for (std::uint64_t i = 0; i < tensor_count; ++i) {
         GgufTensorInfo tensor;
         tensor.name = read_string(input, file_size);
-        if (tensor.name.empty()) {
-            throw std::runtime_error("GGUF: tensor name cannot be empty");
+        if (tensor.name.empty() || tensor.name.find('\\0') != std::string::npos ||
+            !tensor_names.emplace(tensor.name).second) {
+            throw std::runtime_error("GGUF: tensor name is empty, invalid, or duplicated");
         }
         const auto dimension_count = read_little_endian<std::uint32_t>(input, file_size);
-        if (dimension_count == 0 || dimension_count > kMaxTensorDimensions) {
+        if (dimension_count > kMaxTensorDimensions) {
             throw std::runtime_error("GGUF: invalid tensor dimension count");
         }
         tensor.dimensions.reserve(dimension_count);
         for (std::uint32_t dimension = 0; dimension < dimension_count; ++dimension) {
             const auto size = read_little_endian<std::int64_t>(input, file_size);
-            if (size <= 0) {
-                throw std::runtime_error("GGUF: tensor dimensions must be positive");
+            if (size < 0) {
+                throw std::runtime_error("GGUF: tensor dimensions cannot be negative");
             }
             tensor.dimensions.push_back(static_cast<std::uint64_t>(size));
         }
@@ -282,8 +285,9 @@ GgufFile GgufReader::read(std::istream& input, const std::uint64_t file_size) {
         throw std::runtime_error("GGUF: tensor data section starts beyond end of file");
     }
     for (const auto& tensor : result.tensors) {
-        if (tensor.offset > file_size - result.data_offset) {
-            throw std::runtime_error("GGUF: tensor offset points beyond end of file");
+        if (tensor.offset > file_size - result.data_offset ||
+            tensor.offset % result.alignment != 0) {
+            throw std::runtime_error("GGUF: tensor offset is unaligned or beyond end of file");
         }
     }
     return result;
