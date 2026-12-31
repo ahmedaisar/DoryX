@@ -7,8 +7,8 @@ DoryX currently provides two foundational CPU reference operators:
   finite inputs/weights.
 - `gguf_matvec(path, file, tensor, input, bias)`: rank-2 GGUF matrix-vector
   multiplication. GGUF dimensions are interpreted as [input width, output width];
-  each output row is read through the bounded tensor-row reader, dequantized by the
-  existing CPU reference decoder, and accumulated in double precision.
+  output rows are read in bounded batches of 32 through the tensor-row range reader,
+  dequantized by the existing CPU reference decoder, and accumulated in double precision.
 
 These are correctness-first reference implementations. The matvec currently
 opens/reads each tensor row independently and is not performance-optimized.
