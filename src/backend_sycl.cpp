@@ -229,16 +229,16 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     }
                 }
             }
-            const std::array<float, 2> query{0.0F, 1.0F};
+            const std::array<float, 2> query{1.0F, 0.0F};
             const std::array<float, 4> keys{1.0F, 0.0F, 0.0F, 1.0F};
-            const std::array<float, 2> values{2.0F, 3.0F};
-            const std::array<float, 2> gates{0.0F, 0.0F};
-            const std::array<float, 2> betas{1.0F, 1.0F};
-            const std::array<float, 2> initial_state{0.0F, 0.0F};
+            const std::array<float, 4> values{2.0F, 4.0F, 3.0F, 5.0F};
+            const std::array<float, 4> gates{0.0F, 0.0F, 0.0F, 0.0F};
+            const std::array<float, 4> betas{1.0F, 1.0F, 1.0F, 1.0F};
+            const std::array<float, 4> initial_state{0.0F, 0.0F, 0.0F, 0.0F};
             const auto cpu = gated_delta_product(
-                query, keys, values, gates, betas, initial_state, 1, 2, 1, 1, 2, 1);
+                query, keys, values, gates, betas, initial_state, 1, 2, 1, 2, 2, 1);
             const auto gpu = gated_delta_product_sycl(
-                query, keys, values, gates, betas, initial_state, 1, 2, 1, 1, 2, 1);
+                query, keys, values, gates, betas, initial_state, 1, 2, 1, 2, 2, 1);
             if (cpu.output.size() != gpu.output.size() ||
                 cpu.state.size() != gpu.state.size()) {
                 detail = "SYCL GDP smoke test returned incompatible output dimensions";
