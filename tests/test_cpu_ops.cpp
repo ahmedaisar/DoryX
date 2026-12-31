@@ -250,6 +250,13 @@ int main() {
         require(result.size() == 35, "Matvec output width mismatch");
         close(result.front(), 14.5F, 1e-6F, "Matvec first output mismatch");
         close(result.back(), 490.5F, 1e-6F, "Matvec last output mismatch");
+        const std::array<float, 6> batch_input{1.0F, 2.0F, 3.0F, 2.0F, 0.0F, 1.0F};
+        const auto batch_output = doryx::gguf_matmul(path, file, "matrix", batch_input, 2, bias);
+        require(batch_output.size() == 70, "Matmul output size mismatch");
+        close(batch_output[0], 14.5F, 1e-6F, "Matmul first token first row mismatch");
+        close(batch_output[1], 5.5F, 1e-6F, "Matmul second token first row mismatch");
+        close(batch_output[68], 490.5F, 1e-6F, "Matmul first token last row mismatch");
+        close(batch_output[69], 175.5F, 1e-6F, "Matmul second token last row mismatch");
 
         std::filesystem::remove(path);
         std::cout << "CPU reference transformer, GDN and GGUF operator tests passed.\n";
