@@ -138,6 +138,24 @@ struct GatedDeltaNetResult {
     std::size_t value_head_dim,
     float rms_epsilon);
 
+#ifdef DORYX_ENABLE_SYCL
+// Explicit Intel Level Zero implementation of the multi-substep GDP recurrence.
+// Requires an Intel GPU; it never dispatches to the CPU reference.
+[[nodiscard]] GatedDeltaNetResult gated_delta_product_sycl(
+    std::span<const float> query,
+    std::span<const float> key,
+    std::span<const float> value,
+    std::span<const float> gate,
+    std::span<const float> beta,
+    std::span<const float> initial_state,
+    std::size_t tokens,
+    std::size_t substeps,
+    std::size_t key_heads,
+    std::size_t value_heads,
+    std::size_t key_dim,
+    std::size_t value_dim);
+#endif
+
 // Single-head rectangular Gated Delta Net reference recurrence. Gates are
 // either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
 // State is row-major [key_dim, value_dim]. Outputs use post-update state.
