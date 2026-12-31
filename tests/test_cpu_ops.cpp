@@ -135,6 +135,22 @@ int main() {
         close(rectangular.state[2], 1.5F, 1e-6F, "GDN rectangular state mismatch");
         close(rectangular.state[3], 2.0F, 1e-6F, "GDN rectangular state mismatch");
 
+        const std::array<float, 2> conv_input{3.0F, 4.0F};
+        const std::array<float, 3> conv_kernel{1.0F, 10.0F, 100.0F};
+        const std::array<float, 2> conv_history{1.0F, 2.0F};
+        const auto conv = doryx::causal_conv1d(
+            conv_input, conv_kernel, conv_history, 2, 1, 3);
+        close(conv.output[0], 321.0F, 0.0F, "Causal convolution first output mismatch");
+        close(conv.output[1], 432.0F, 0.0F, "Causal convolution second output mismatch");
+        close(conv.history[0], 3.0F, 0.0F, "Causal convolution history mismatch");
+        close(conv.history[1], 4.0F, 0.0F, "Causal convolution history mismatch");
+
+        const std::array<float, 3> silu_input{-1.0F, 0.0F, 1.0F};
+        const auto silu_output = doryx::silu(silu_input);
+        close(silu_output[0], -0.26894143F, 1e-6F, "SiLU negative value mismatch");
+        close(silu_output[1], 0.0F, 0.0F, "SiLU zero mismatch");
+        close(silu_output[2], 0.7310586F, 1e-6F, "SiLU positive value mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
