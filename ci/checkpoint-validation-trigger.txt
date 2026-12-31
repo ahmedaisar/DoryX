@@ -1,0 +1,1 @@
+Trigger real Dory2 Q4_K_M sampled-decode validation on GitHub Actions.
