@@ -211,7 +211,7 @@ int main() {
         close(dory2_core.output[0], 2.0F, 1e-4F, "Dory2 GDP output normalization mismatch");
 
         const std::array<float, 6> state_layout_conv{
-            0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+            0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
         const std::array<float, 2> state_layout_z{0.0F, 0.0F};
         const std::array<float, 1> state_layout_alpha{0.0F};
         const std::array<float, 1> state_layout_a{0.0F};
