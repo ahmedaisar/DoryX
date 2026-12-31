@@ -142,8 +142,8 @@ std::vector<float> l2_normalize_rows(
             if (!std::isfinite(value)) throw std::invalid_argument("L2 normalization input is non-finite");
             sum_squares += static_cast<double>(value) * value;
         }
-        const float inverse_norm = 1.0F /
-            std::sqrt(static_cast<float>(sum_squares) + epsilon);
+        const float inverse_norm = static_cast<float>(
+            1.0 / std::sqrt(sum_squares + static_cast<double>(epsilon)));
         for (std::size_t column = 0; column < width; ++column) {
             output[row * width + column] = input[row * width + column] * inverse_norm;
         }
@@ -284,6 +284,9 @@ CausalConv1DResult causal_conv1d(
     require_finite(kernel, "kernel");
     require_finite(history, "history");
 
+    if (history.size() > std::numeric_limits<std::size_t>::max() - input.size()) {
+        throw std::overflow_error("Causal convolution combined input exceeds host limits");
+    }
     std::vector<float> combined;
     combined.reserve(history.size() + input.size());
     combined.insert(combined.end(), history.begin(), history.end());
@@ -319,6 +322,9 @@ std::vector<float> silu(const std::span<const float> input) {
             const float exponential = std::exp(x);
             output[i] = x * exponential / (1.0F + exponential);
         }
+    }
+    for (const float item : output) {
+        if (!std::isfinite(item)) throw std::overflow_error("GQA attention produced a non-finite output");
     }
     return output;
 }
