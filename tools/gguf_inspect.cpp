@@ -1,3 +1,6 @@
+#include "doryx/dory2_gguf_adapter.hpp"
+#include "doryx/dory2_metadata.hpp"
+#include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
 
 #include <filesystem>
@@ -7,13 +10,15 @@
 #include <variant>
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "Usage: doryx-gguf-inspect <model.gguf>\n";
+    const bool validate_dory2 = argc == 3 && std::string_view{argv[1]} == "--dory2";
+    if ((!validate_dory2 && argc != 2) || (validate_dory2 && argc != 3)) {
+        std::cerr << "Usage: doryx-gguf-inspect [--dory2] <model.gguf>\n";
         return 2;
     }
 
+    const char* input_path = argv[validate_dory2 ? 2 : 1];
     try {
-        const std::filesystem::path path{argv[1]};
+        const std::filesystem::path path{input_path};
         const auto file_size = std::filesystem::file_size(path);
         std::ifstream input(path, std::ios::binary);
         if (!input) {
@@ -27,6 +32,30 @@ int main(int argc, char** argv) {
                   << "Tensor data offset: " << model.data_offset << '\n'
                   << "Metadata entries: " << model.metadata.size() << '\n'
                   << "Tensors: " << model.tensors.size() << '\n';
+
+        if (validate_dory2) {
+            const auto metadata = doryx::read_dory2_metadata(model);
+            const auto validation = doryx::validate_dory2_metadata(metadata);
+            if (validation != doryx::Dory2MetadataError::none) {
+                throw std::runtime_error("Dory2 metadata validation failed (error code " +
+                    std::to_string(static_cast<int>(validation)) + ")");
+            }
+            const auto inventory = doryx::inspect_dory2_tensors(metadata, model);
+            std::cout << "\nDory2 tensor inventory: "
+                      << (inventory.complete() ? "complete" : "INCOMPLETE") << '\n'
+                      << "Required tensors: " << inventory.required.size() << '\n'
+                      << "Missing required: " << inventory.missing_required.size() << '\n'
+                      << "Missing optional: " << inventory.missing_optional.size() << '\n';
+            for (const auto& name : inventory.missing_required) {
+                std::cout << "  MISSING " << name << '\n';
+            }
+            for (const auto& name : inventory.missing_optional) {
+                std::cout << "  optional " << name << '\n';
+            }
+            if (!inventory.complete()) {
+                return 1;
+            }
+        }
 
         std::cout << "\nMetadata\n";
         for (const auto& [key, value] : model.metadata) {
