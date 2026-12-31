@@ -18,7 +18,8 @@
 - [x] Add optional oneAPI DPC++ / SYCL Level Zero build support.
 - [x] Add Intel GPU discovery and an explicit allocation/compute smoke test.
 - [ ] Run the smoke test on the target Meteor Lake Xe-LPG device.
-- [ ] Implement quantized matmul and full-attention kernels.
+- [x] Implement SYCL F32/F16/BF16/Q4_K/Q6_K matrix multiplication (hardware parity validation pending).
+- [ ] Implement full-attention kernels.
 - [ ] Enforce GPU-only execution for supported inference operations; never silently fall back to CPU.
 
 ## M3 — Dory2 execution
