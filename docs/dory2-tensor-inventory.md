@@ -30,7 +30,7 @@ The loader uses physical indices in tensor names (`blk.0.*` through `blk.51.*`).
 - `-` blocks: FFN up and down projections.
 - `output.weight` is optional; the reference loader ties it to token embeddings when absent.
 
-The manifest intentionally checks names only at this stage. It does not yet assert tensor dimensions, quantization types, byte ranges, or tensor-to-layer semantic equivalence. Those checks need a real reference GGUF and shape rules derived from the same loader.
+The manifest checks required names and exact GGML dimensions using the loader's create_tensor shape contract. It derives vocabulary size from tokenizer.ggml.tokens and dimensions from the Dory2 architecture metadata. It still does not validate quantization types, quantization scale tensors, tensor byte ranges, or tensor-to-layer semantic equivalence; those need a real reference GGUF and a separate quantization/storage pass.
 
 ## Run the check
 
@@ -42,7 +42,7 @@ ctest --test-dir build --output-on-failure
 # Generic metadata and tensor dump
 ./build/doryx-gguf-inspect /path/to/model.gguf
 
-# Validate Dory2 metadata and required physical tensor names
+# Validate Dory2 metadata, required tensor names and exact dimensions
 ./build/doryx-gguf-inspect --dory2 /path/to/model.gguf
 ```
 
