@@ -1,0 +1,42 @@
+name: SYCL build
+
+on:
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - "include/doryx/**"
+      - "src/backend_sycl.cpp"
+      - ".github/workflows/sycl-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "include/doryx/**"
+      - "src/backend_sycl.cpp"
+      - ".github/workflows/sycl-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  oneapi-sycl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: intel/oneapi:2026.2.0-devel-ubuntu24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure, build and test SYCL backend
+        shell: bash
+        run: |
+          source /opt/intel/oneapi/setvars.sh --force
+          cmake -S . -B build-sycl \
+            -DCMAKE_CXX_COMPILER=icpx \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDORYX_ENABLE_SYCL=ON \
+            -DDORYX_BUILD_TESTS=ON
+          cmake --build build-sycl --parallel 2
+          ctest --test-dir build-sycl --output-on-failure
