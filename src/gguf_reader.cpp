@@ -232,7 +232,7 @@ GgufFile GgufReader::read(std::istream& input, const std::uint64_t file_size) {
 
     for (std::uint64_t i = 0; i < metadata_count; ++i) {
         auto key = read_string(input, file_size);
-        if (key.empty() || key.size() > 65535 || key.find('\\0') != std::string::npos) {
+        if (key.empty() || key.size() > 65535 || key.find('\0') != std::string::npos) {
             throw std::runtime_error("GGUF: invalid metadata key length");
         }
         const auto type = read_value_type(input, file_size);
@@ -259,7 +259,7 @@ GgufFile GgufReader::read(std::istream& input, const std::uint64_t file_size) {
     for (std::uint64_t i = 0; i < tensor_count; ++i) {
         GgufTensorInfo tensor;
         tensor.name = read_string(input, file_size);
-        if (tensor.name.empty() || tensor.name.find('\\0') != std::string::npos ||
+        if (tensor.name.empty() || tensor.name.find('\0') != std::string::npos ||
             !tensor_names.emplace(tensor.name).second) {
             throw std::runtime_error("GGUF: tensor name is empty, invalid, or duplicated");
         }
