@@ -28,6 +28,18 @@ For loop `i`, the saved input-block representation is added to the prior recurre
 
 GDP layers use fixed-size recurrent state. Attention layers retain context-dependent KV state. NVIDIA documents a last-loop KV-cache option: recurrent attention loops share one cache, with each loop overwriting the current token's K/V values. This keeps attention-cache memory at the one-loop size across loop counts, with a small quality trade-off reported by NVIDIA. DoryX must implement and validate this mode against the reference before making it the default.
 
+## GGUF metadata validation contract
+
+The pinned reference converter writes the physical layer counts, loop count, layer pattern, cache mode, loop-conditioning parameters, and recurrent/GDP dimensions into GGUF metadata. Its loader maps the layer pattern as:
+
+- `M`: GDP / linear-attention layer
+- `*`: full-attention layer
+- `-`: MLP layer
+
+The DoryX `Dory2Metadata` contract validates the physical layer total and pattern counts, the three recurrent attention layers, loop bounds, cache mode, conditioning dimensions, recurrent dimensions, `relu2` activation, and separate Q/K/V projections. It must run before allocating model weights or runtime state.
+
+This is a validation boundary only. DoryX does not yet parse GGUF files, load tensors, or execute any Dory operators. The metadata structure must be populated by a future loader from the actual GGUF metadata keys; it must not be populated from hard-coded assumptions.
+
 ## Implementation constraints
 
 - Treat 256K as the model's published maximum, not a guarantee that a particular device can allocate it.
