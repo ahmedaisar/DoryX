@@ -3,6 +3,7 @@
 #include "doryx/dory2_gguf_adapter.hpp"
 #include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
+#include "doryx/gguf_storage.hpp"
 #include "doryx/model_config.hpp"
 
 #include <algorithm>
@@ -276,6 +277,46 @@ int main() {
         parsed.metadata.at("tokenizer.ggml.tokens"));
     assert(tokens.element_type == doryx::GgufValueType::string);
     assert(tokens.element_count == 2);
+
+    const auto storage = doryx::validate_gguf_storage(parsed, fixture.size());
+    assert(storage.valid());
+    assert(storage.validated_tensors == 1);
+    assert(storage.known_tensor_bytes == 24);
+    assert(doryx::ggml_row_size(2, 64) == 36);
+    assert(doryx::ggml_row_size(12, 512) == 288);
+    assert(doryx::ggml_row_size(40, 128) == 72);
+    assert(doryx::ggml_row_size(39, 64) == 34);
+    assert(doryx::ggml_type_layout(30)->block_bytes == 2);
+    assert(doryx::ggml_type_layout(143)->block_bytes == 28);
+
+    bool invalid_row = false;
+    try {
+        static_cast<void>(doryx::ggml_row_size(2, 31));
+    } catch (const std::invalid_argument&) {
+        invalid_row = true;
+    }
+    assert(invalid_row);
+
+    auto overlapping = parsed;
+    auto second = overlapping.tensors.front();
+    second.name = "overlap.weight";
+    overlapping.tensors.push_back(second);
+    const auto overlap_report = doryx::validate_gguf_storage(overlapping, fixture.size());
+    assert(!overlap_report.valid());
+    assert(std::any_of(overlap_report.issues.begin(), overlap_report.issues.end(),
+        [](const auto& issue) { return issue.message.find("overlaps") != std::string::npos; }));
+
+    auto out_of_range = parsed;
+    out_of_range.tensors.front().dimensions = {100};
+    const auto bounds_report = doryx::validate_gguf_storage(out_of_range, fixture.size());
+    assert(!bounds_report.valid());
+
+    auto unknown = parsed;
+    unknown.tensors.front().tensor_type = 999;
+    const auto unknown_report = doryx::validate_gguf_storage(unknown, fixture.size());
+    assert(unknown_report.valid());
+    assert(unknown_report.unsupported_tensors == 1);
+    assert(unknown_report.issues.front().severity == doryx::GgufStorageIssue::Severity::warning);
 
     expect_gguf_error([] {
         const std::string invalid{"NOPE", 4};
