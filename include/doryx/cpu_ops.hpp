@@ -107,6 +107,25 @@ struct GatedDeltaNetResult {
     std::size_t key_dim,
     std::size_t value_dim);
 
+// Dory2 GDP core over post-convolution channels. conv layout per token is
+// [steps * value_heads * value_head_dim, steps * key_heads * key_head_dim,
+//  key_heads * key_head_dim]. z and norm_weight use [value_heads, value_head_dim].
+[[nodiscard]] GatedDeltaNetResult dory2_gdp_core(
+    std::span<const float> convolved,
+    std::span<const float> z,
+    std::span<const float> alpha,
+    std::span<const float> a,
+    std::span<const float> beta_logits,
+    std::span<const float> initial_state,
+    std::span<const float> norm_weight,
+    std::size_t tokens,
+    std::size_t steps,
+    std::size_t key_heads,
+    std::size_t value_heads,
+    std::size_t key_head_dim,
+    std::size_t value_head_dim,
+    float rms_epsilon);
+
 // Single-head rectangular Gated Delta Net reference recurrence. Gates are
 // either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
 // State is row-major [key_dim, value_dim]. Outputs use post-update state.
