@@ -17,12 +17,19 @@ DoryX provides correctness-first CPU reference primitives:
   single-token grouped-query attention over a supplied KV sequence. Tensor
   layouts are query [query_heads, head_dim] and keys/values
   [sequence, kv_heads, head_dim].
+- `gated_delta_net(query, key, value, gate, beta, initial_state, sequence, key_dim, value_dim)`:
+  rectangular single-head GDN recurrence. Supports scalar gates [sequence] and
+  per-key gates [sequence, key_dim], with state [key_dim, value_dim]. Returns
+  per-token outputs and final recurrent state. It follows the pinned llama.cpp
+  recurrence ordering: decay state, compute beta-scaled prediction residual,
+  update state with the key outer product, then read output from updated state.
 
 The attention primitive handles grouped-query head mapping and stable softmax.
 It is a reference building block, not yet a complete Dory2 full-attention block:
 model-specific RoPE settings, masks, cache layout and graph wiring must still
 be validated against the pinned Dory2 implementation.
 
-These operators do not implement GDP recurrence, convolution, loop conditioning,
+These operators do not yet implement Dory2's complete multi-head GDP block,
+Householder projections, convolution, loop conditioning,
 tokenization, sampling or end-to-end inference. No GPU execution or CPU/GPU
 fallback policy is implied.
