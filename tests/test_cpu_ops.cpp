@@ -85,6 +85,23 @@ int main() {
         close(activated[2], 2.25F, 0.0F, "ReLU2 positive mismatch");
         close(activated[3], 9.0F, 0.0F, "ReLU2 large positive mismatch");
 
+        const std::array<float, 3> activation_logits{-100.0F, 0.0F, 100.0F};
+        const auto sigmoid_values = doryx::sigmoid(activation_logits);
+        close(sigmoid_values[0], 0.0F, 1e-6F, "Sigmoid negative saturation mismatch");
+        close(sigmoid_values[1], 0.5F, 1e-6F, "Sigmoid midpoint mismatch");
+        close(sigmoid_values[2], 1.0F, 1e-6F, "Sigmoid positive saturation mismatch");
+        const auto softplus_values = doryx::softplus(activation_logits);
+        close(softplus_values[0], 0.0F, 1e-6F, "Softplus negative saturation mismatch");
+        close(softplus_values[1], std::log(2.0F), 1e-6F, "Softplus midpoint mismatch");
+        close(softplus_values[2], 100.0F, 1e-6F, "Softplus positive linear regime mismatch");
+
+        const std::array<float, 4> l2_input{3.0F, 4.0F, 0.0F, 2.0F};
+        const auto l2 = doryx::l2_normalize_rows(l2_input, 2, 2);
+        close(l2[0], 0.6F, 1e-6F, "L2 first row first value mismatch");
+        close(l2[1], 0.8F, 1e-6F, "L2 first row second value mismatch");
+        close(l2[2], 0.0F, 1e-6F, "L2 second row first value mismatch");
+        close(l2[3], 1.0F, 1e-6F, "L2 second row second value mismatch");
+
         const std::array<float, 2> logits{1000.0F, 1001.0F};
         const auto probabilities = doryx::softmax(logits);
         close(probabilities[0], 0.26894143F, 1e-6F, "Softmax first probability mismatch");
@@ -107,6 +124,125 @@ int main() {
         close(attended[1], 5.378828F, 1e-5F, "GQA first head second value mismatch");
         close(attended[2], 2.689414F, 1e-5F, "GQA second head first value mismatch");
         close(attended[3], 14.621172F, 1e-5F, "GQA second head second value mismatch");
+
+        const std::array<float, 4> gdn_query{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 4> gdn_key{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 2> gdn_value{2.0F, 3.0F};
+        const std::array<float, 2> gdn_gate{0.0F, 0.0F};
+        const std::array<float, 2> gdn_beta{1.0F, 1.0F};
+        const std::array<float, 2> gdn_state{0.0F, 0.0F};
+        const auto gdn = doryx::gated_delta_net(
+            gdn_query, gdn_key, gdn_value, gdn_gate, gdn_beta, gdn_state, 2, 2, 1);
+        close(gdn.output[0], 1.41421356F, 1e-6F, "GDN first token output mismatch");
+        close(gdn.output[1], 2.12132034F, 1e-6F, "GDN second token output mismatch");
+        close(gdn.state[0], 2.0F, 1e-6F, "GDN final state first element mismatch");
+        close(gdn.state[1], 3.0F, 1e-6F, "GDN final state second element mismatch");
+
+        const std::array<float, 2> rectangular_query{1.0F, 0.0F};
+        const std::array<float, 2> rectangular_key{0.0F, 1.0F};
+        const std::array<float, 2> rectangular_value{0.0F, 0.0F};
+        const std::array<float, 2> rectangular_gate{std::log(2.0F), std::log(0.5F)};
+        const std::array<float, 1> rectangular_beta{0.0F};
+        const std::array<float, 4> rectangular_state{1.0F, 2.0F, 3.0F, 4.0F};
+        const auto rectangular = doryx::gated_delta_net(
+            rectangular_query, rectangular_key, rectangular_value,
+            rectangular_gate, rectangular_beta, rectangular_state, 1, 2, 2);
+        close(rectangular.state[0], 2.0F, 1e-6F, "GDN per-key decay mismatch");
+        close(rectangular.state[1], 4.0F, 1e-6F, "GDN per-key decay mismatch");
+        close(rectangular.state[2], 1.5F, 1e-6F, "GDN rectangular state mismatch");
+        close(rectangular.state[3], 2.0F, 1e-6F, "GDN rectangular state mismatch");
+
+        const std::array<float, 2> conv_input{3.0F, 4.0F};
+        const std::array<float, 3> conv_kernel{1.0F, 10.0F, 100.0F};
+        const std::array<float, 2> conv_history{1.0F, 2.0F};
+        const auto conv = doryx::causal_conv1d(
+            conv_input, conv_kernel, conv_history, 2, 1, 3);
+        close(conv.output[0], 321.0F, 0.0F, "Causal convolution first output mismatch");
+        close(conv.output[1], 432.0F, 0.0F, "Causal convolution second output mismatch");
+        close(conv.history[0], 3.0F, 0.0F, "Causal convolution history mismatch");
+        close(conv.history[1], 4.0F, 0.0F, "Causal convolution history mismatch");
+
+        const std::array<float, 3> silu_input{-1.0F, 0.0F, 1.0F};
+        const auto silu_output = doryx::silu(silu_input);
+        close(silu_output[0], -0.26894143F, 1e-6F, "SiLU negative value mismatch");
+        close(silu_output[1], 0.0F, 0.0F, "SiLU zero mismatch");
+        close(silu_output[2], 0.7310586F, 1e-6F, "SiLU positive value mismatch");
+
+        const std::array<float, 2> multi_qk{1.0F, 0.0F};
+        const std::array<float, 2> multi_value{2.0F, 3.0F};
+        const std::array<float, 2> multi_gate{0.0F, 0.0F};
+        const std::array<float, 2> multi_beta{1.0F, 1.0F};
+        const std::array<float, 4> multi_state{0.0F, 0.0F, 0.0F, 0.0F};
+        const auto multi = doryx::gated_delta_net_multihead(
+            multi_qk, multi_qk, multi_value, multi_gate, multi_beta,
+            multi_state, 1, 1, 2, 2, 1);
+        close(multi.output[0], 1.41421356F, 1e-6F, "Multi-head GDN first head mismatch");
+        close(multi.output[1], 2.12132034F, 1e-6F, "Multi-head GDN second head mismatch");
+        close(multi.state[0], 2.0F, 1e-6F, "Multi-head GDN first state mismatch");
+        close(multi.state[2], 3.0F, 1e-6F, "Multi-head GDN second state mismatch");
+
+        const std::array<float, 2> product_query{0.0F, 1.0F};
+        const std::array<float, 4> product_key{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 2> product_value{2.0F, 3.0F};
+        const std::array<float, 2> product_gate{0.0F, 0.0F};
+        const std::array<float, 2> product_beta{1.0F, 1.0F};
+        const std::array<float, 2> product_state{0.0F, 0.0F};
+        const auto product = doryx::gated_delta_product(
+            product_query, product_key, product_value, product_gate, product_beta,
+            product_state, 1, 2, 1, 1, 2, 1);
+        require(product.output.size() == 1, "GDP output must retain one result per token");
+        close(product.output[0], 2.12132034F, 1e-6F, "GDP final substep output mismatch");
+        close(product.state[0], 2.0F, 1e-6F, "GDP final state mismatch");
+        close(product.state[1], 3.0F, 1e-6F, "GDP final state mismatch");
+
+        const std::array<float, 8> dory2_conv{
+            2.0F, 3.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F};
+        const std::array<float, 1> dory2_z{1.0F};
+        const std::array<float, 1> dory2_alpha{0.0F};
+        const std::array<float, 1> dory2_a{-1.0F};
+        const std::array<float, 2> dory2_beta{0.0F, 0.0F};
+        const std::array<float, 2> dory2_state{0.0F, 0.0F};
+        const std::array<float, 1> dory2_norm_weight{2.0F};
+        const auto dory2_core = doryx::dory2_gdp_core(
+            dory2_conv, dory2_z, dory2_alpha, dory2_a, dory2_beta,
+            dory2_state, dory2_norm_weight, 1, 2, 1, 1, 2, 1, 1e-6F);
+        close(dory2_core.state[0], 1.0F, 1e-6F, "Dory2 GDP first state element mismatch");
+        close(dory2_core.state[1], 1.5F, 1e-6F, "Dory2 GDP second state element mismatch");
+        close(dory2_core.output[0], 2.0F, 1e-4F, "Dory2 GDP output normalization mismatch");
+
+        const std::array<float, 6> state_layout_conv{
+            0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+        const std::array<float, 2> state_layout_z{0.0F, 0.0F};
+        const std::array<float, 1> state_layout_alpha{0.0F};
+        const std::array<float, 1> state_layout_a{0.0F};
+        const std::array<float, 1> state_layout_beta{-100.0F};
+        const std::array<float, 4> state_layout_initial{1.0F, 2.0F, 3.0F, 4.0F};
+        const std::array<float, 2> state_layout_norm{1.0F, 1.0F};
+        const auto state_layout_result = doryx::dory2_gdp_core(
+            state_layout_conv, state_layout_z, state_layout_alpha, state_layout_a,
+            state_layout_beta, state_layout_initial, state_layout_norm,
+            1, 1, 1, 1, 2, 2, 1e-6F);
+        for (std::size_t i = 0; i < state_layout_initial.size(); ++i) {
+            close(state_layout_result.state[i], state_layout_initial[i], 1e-6F,
+                "Dory2 GDP recurrent cache layout round-trip mismatch");
+        }
+
+        const auto conv_path = std::filesystem::temp_directory_path() / "doryx-gguf-conv-test.gguf";
+        {
+            std::ofstream output(conv_path, std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(output), "Unable to create GGUF convolution fixture");
+            for (const float value : std::array<float, 3>{1.0F, 10.0F, 100.0F}) {
+                write_f32_le(output, value);
+            }
+        }
+        doryx::GgufFile conv_file;
+        conv_file.data_offset = 0;
+        conv_file.tensors.push_back({"conv", {3, 1}, 0, 0});
+        const auto gguf_conv = doryx::gguf_causal_conv1d(
+            conv_path, conv_file, "conv", conv_input, conv_history, 2, 1, 3);
+        close(gguf_conv.output[0], 321.0F, 0.0F, "GGUF convolution first output mismatch");
+        close(gguf_conv.output[1], 432.0F, 0.0F, "GGUF convolution second output mismatch");
+        std::filesystem::remove(conv_path);
 
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
@@ -131,9 +267,16 @@ int main() {
         require(result.size() == 35, "Matvec output width mismatch");
         close(result.front(), 14.5F, 1e-6F, "Matvec first output mismatch");
         close(result.back(), 490.5F, 1e-6F, "Matvec last output mismatch");
+        const std::array<float, 6> batch_input{1.0F, 2.0F, 3.0F, 2.0F, 0.0F, 1.0F};
+        const auto batch_output = doryx::gguf_matmul(path, file, "matrix", batch_input, 2, bias);
+        require(batch_output.size() == 70, "Matmul output size mismatch");
+        close(batch_output[0], 14.5F, 1e-6F, "Matmul first token first row mismatch");
+        close(batch_output[35], 5.5F, 1e-6F, "Matmul second token first row mismatch");
+        close(batch_output[34], 490.5F, 1e-6F, "Matmul first token last row mismatch");
+        close(batch_output[69], 175.5F, 1e-6F, "Matmul second token last row mismatch");
 
         std::filesystem::remove(path);
-        std::cout << "CPU reference transformer and GGUF operator tests passed.\n";
+        std::cout << "CPU reference transformer, GDN and GGUF operator tests passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
