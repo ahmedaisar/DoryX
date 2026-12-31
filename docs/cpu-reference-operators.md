@@ -11,6 +11,8 @@ DoryX provides correctness-first CPU reference primitives:
   multiplication, reading output rows in bounded batches of 32.
 - `relu2(input)`: squared ReLU activation.
 - `softmax(input)`: max-subtracted, numerically stable vector softmax.
+- `sigmoid(input)` and `softplus(input)`: stable scalar activations.
+- `l2_normalize_rows(input, rows, width, epsilon)`: row-wise L2 normalization for Q/K vectors.
 - `apply_rope(input, position, theta, interleaved)`: rotary position embedding
   for one head, supporting split-half and adjacent/interleaved pairing.
 - `gqa_attention(query, keys, values, query_heads, kv_heads, head_dim, scale)`:
