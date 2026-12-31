@@ -68,14 +68,25 @@ std::vector<float> gguf_matvec(
         throw std::overflow_error("GGUF matvec output exceeds host limits: " + tensor.name);
     }
     std::vector<float> output(static_cast<std::size_t>(output_rows));
-    for (std::uint64_t row_index = 0; row_index < output_rows; ++row_index) {
-        const auto encoded = read_gguf_tensor_row(path, file, tensor_name, row_index);
-        const auto weights = dequantize_gguf_tensor_row(file, tensor_name, encoded);
-        double sum = bias.empty() ? 0.0 : static_cast<double>(bias[static_cast<std::size_t>(row_index)]);
-        for (std::size_t column = 0; column < input.size(); ++column) {
-            sum += static_cast<double>(weights[column]) * input[column];
+    constexpr std::uint64_t batch_capacity = 32;
+    for (std::uint64_t first_row = 0; first_row < output_rows;) {
+        const auto batch_rows = std::min(batch_capacity, output_rows - first_row);
+        const auto encoded_rows = read_gguf_tensor_rows(
+            path, file, tensor_name, first_row, batch_rows);
+        const auto row_bytes = encoded_rows.size() / static_cast<std::size_t>(batch_rows);
+        for (std::uint64_t local_row = 0; local_row < batch_rows; ++local_row) {
+            const auto begin = encoded_rows.begin() +
+                static_cast<std::ptrdiff_t>(local_row * row_bytes);
+            const std::vector<std::byte> encoded(begin, begin + static_cast<std::ptrdiff_t>(row_bytes));
+            const auto weights = dequantize_gguf_tensor_row(file, tensor_name, encoded);
+            const auto output_row = first_row + local_row;
+            double sum = bias.empty() ? 0.0 : static_cast<double>(bias[static_cast<std::size_t>(output_row)]);
+            for (std::size_t column = 0; column < input.size(); ++column) {
+                sum += static_cast<double>(weights[column]) * input[column];
+            }
+            output[static_cast<std::size_t>(output_row)] = static_cast<float>(sum);
         }
-        output[static_cast<std::size_t>(row_index)] = static_cast<float>(sum);
+        first_row += batch_rows;
     }
     return output;
 }
