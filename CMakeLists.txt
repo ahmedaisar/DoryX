@@ -8,6 +8,7 @@ add_library(doryx_core
     src/gguf_reader.cpp
     src/gguf_storage.cpp
     src/gguf_tensor_reader.cpp
+    src/gguf_dequantize.cpp
     src/dory2_gguf_adapter.cpp
     src/dory2_tensor_inventory.cpp)
 target_include_directories(doryx_core PUBLIC include)

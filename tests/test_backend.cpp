@@ -5,6 +5,7 @@
 #include "doryx/gguf_reader.hpp"
 #include "doryx/gguf_storage.hpp"
 #include "doryx/gguf_tensor_reader.hpp"
+#include "doryx/gguf_dequantize.hpp"
 #include "doryx/model_config.hpp"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -346,6 +348,43 @@ int main() {
     assert(unknown_report.valid());
     assert(unknown_report.unsupported_tensors == 1);
     assert(unknown_report.issues.front().severity == doryx::GgufStorageIssue::Severity::warning);
+
+
+    // Verify scalar and quantized CPU reference dequantization on known encodings.
+    doryx::GgufFile decode_file;
+    doryx::GgufTensorInfo decode_tensor;
+    decode_tensor.name = "decode.weight";
+    decode_tensor.dimensions = {32};
+    decode_tensor.tensor_type = 2; // Q4_0
+    decode_file.tensors.push_back(decode_tensor);
+    std::vector<std::byte> q4_row(18, std::byte{0});
+    q4_row[0] = std::byte{0x00}; q4_row[1] = std::byte{0x3c}; // fp16 scale = 1
+    for (std::size_t i = 2; i < q4_row.size(); ++i) q4_row[i] = std::byte{0x98};
+    const auto q4_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", q4_row);
+    assert(q4_values.size() == 32);
+    assert(q4_values[0] == 0.0F && q4_values[1] == 0.0F);
+    assert(q4_values[16] == 1.0F && q4_values[17] == 1.0F);
+
+    decode_file.tensors.front().tensor_type = 8; // Q8_0
+    std::vector<std::byte> q8_row(34, std::byte{0});
+    q8_row[0] = std::byte{0x00}; q8_row[1] = std::byte{0x3c};
+    q8_row[2] = std::byte{0xff}; q8_row[3] = std::byte{0x02};
+    const auto q8_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", q8_row);
+    assert(q8_values[0] == -1.0F && q8_values[1] == 2.0F);
+
+    decode_file.tensors.front().tensor_type = 1; // F16
+    decode_file.tensors.front().dimensions = {2};
+    const std::vector<std::byte> f16_row{std::byte{0x00},std::byte{0x3c},
+                                         std::byte{0x00},std::byte{0xc0}};
+    const auto f16_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", f16_row);
+    assert(f16_values[0] == 1.0F && f16_values[1] == -2.0F);
+
+    decode_file.tensors.front().tensor_type = 999;
+    bool unsupported_decode = false;
+    try {
+        static_cast<void>(doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", f16_row));
+    } catch (const std::invalid_argument&) { unsupported_decode = true; }
+    assert(unsupported_decode);
 
     expect_gguf_error([] {
         const std::string invalid{"NOPE", 4};
