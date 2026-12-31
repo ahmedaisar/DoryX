@@ -320,6 +320,98 @@ GatedDeltaNetResult gated_delta_product_sycl(
     return result;
 }
 
+std::vector<float> gguf_matmul_sycl(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    const std::string_view tensor_name,
+    const std::span<const float> input,
+    const std::size_t sequence,
+    const std::span<const float> bias) {
+    const auto found = std::find_if(file.tensors.begin(), file.tensors.end(),
+        [tensor_name](const auto& tensor) { return tensor.name == tensor_name; });
+    if (found == file.tensors.end()) {
+        throw std::invalid_argument("SYCL GGUF matmul tensor not found: " + std::string{tensor_name});
+    }
+    const auto& tensor = *found;
+    if (tensor.dimensions.size() != 2 || tensor.dimensions[0] == 0 || tensor.dimensions[1] == 0 ||
+        tensor.dimensions[0] > std::numeric_limits<std::size_t>::max() ||
+        tensor.dimensions[1] > std::numeric_limits<std::size_t>::max()) {
+        throw std::invalid_argument("SYCL GGUF matmul requires a valid rank-2 tensor");
+    }
+    const std::size_t input_width = static_cast<std::size_t>(tensor.dimensions[0]);
+    const std::size_t output_width = static_cast<std::size_t>(tensor.dimensions[1]);
+    const std::uint32_t type = tensor.tensor_type;
+    if (type != 0 && type != 1 && type != 30 && type != 12 && type != 14) {
+        throw std::invalid_argument("SYCL GGUF matmul does not support GGML type " + std::to_string(type));
+    }
+    if ((type == 12 || type == 14) && input_width % 256 != 0) {
+        throw std::invalid_argument("SYCL K-quant matmul input width must be divisible by 256");
+    }
+    if (sequence == 0 ||
+        sequence > std::numeric_limits<std::size_t>::max() / input_width ||
+        sequence > std::numeric_limits<std::size_t>::max() / output_width ||
+        input.size() != sequence * input_width ||
+        (!bias.empty() && bias.size() != output_width)) {
+        throw std::invalid_argument("SYCL GGUF matmul input or bias dimensions are inconsistent");
+    }
+    for (const float item : input) {
+        if (!std::isfinite(item)) throw std::invalid_argument("SYCL GGUF matmul input contains a non-finite value");
+    }
+    for (const float item : bias) {
+        if (!std::isfinite(item)) throw std::invalid_argument("SYCL GGUF matmul bias contains a non-finite value");
+    }
+
+    const std::uint64_t row_bytes_u64 = ggml_row_size(type, input_width);
+    if (row_bytes_u64 > std::numeric_limits<std::size_t>::max() ||
+        output_width > std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(row_bytes_u64)) {
+        throw std::overflow_error("SYCL GGUF matmul encoded weight size exceeds host limits");
+    }
+    const std::size_t row_bytes = static_cast<std::size_t>(row_bytes_u64);
+    const auto encoded = read_gguf_tensor_rows(path, file, tensor_name, 0, output_width);
+    const std::size_t expected_bytes = output_width * row_bytes;
+    if (encoded.size() != expected_bytes) {
+        throw std::runtime_error("SYCL GGUF matmul encoded tensor byte count mismatch");
+    }
+
+    const auto devices = intel_level_zero_devices();
+    if (devices.empty()) {
+        throw std::runtime_error("SYCL GGUF matmul requires an Intel Level Zero GPU; CPU fallback is disabled");
+    }
+    sycl::queue queue{devices.front()};
+    SharedUsmArena allocations{queue};
+    auto* weights_device = allocations.allocate<std::uint8_t>(encoded.size());
+    auto* input_device = allocations.allocate<float>(input.size());
+    auto* bias_device = allocations.allocate<float>(output_width);
+    auto* output_device = allocations.allocate<float>(sequence * output_width);
+    std::copy(reinterpret_cast<const std::uint8_t*>(encoded.data()),
+        reinterpret_cast<const std::uint8_t*>(encoded.data()) + encoded.size(), weights_device);
+    std::copy(input.begin(), input.end(), input_device);
+    for (std::size_t row = 0; row < output_width; ++row) {
+        bias_device[row] = bias.empty() ? 0.0F : bias[row];
+    }
+
+    const std::size_t output_count = sequence * output_width;
+    queue.parallel_for(sycl::range<1>{output_count}, [=](sycl::id<1> index) {
+        const std::size_t token = index[0] / output_width;
+        const std::size_t output_row = index[0] % output_width;
+        const std::uint8_t* weight_row = weights_device + output_row * row_bytes;
+        float sum = bias_device[output_row];
+        const std::size_t input_offset = token * input_width;
+        for (std::size_t column = 0; column < input_width; ++column) {
+            sum += decode_device_weight(weight_row, column, type) *
+                input_device[input_offset + column];
+        }
+        output_device[index[0]] = sum;
+    });
+    queue.wait_and_throw();
+
+    std::vector<float> output(output_device, output_device + output_count);
+    for (const float item : output) {
+        if (!std::isfinite(item)) throw std::overflow_error("SYCL GGUF matmul produced a non-finite output");
+    }
+    return output;
+}
+
 bool sycl_level_zero_smoke_test(std::string& detail) {
     const auto devices = intel_level_zero_devices();
     if (devices.empty()) {
