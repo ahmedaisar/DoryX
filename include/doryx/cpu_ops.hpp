@@ -53,6 +53,25 @@ namespace doryx {
     std::size_t head_dim,
     float scale = 0.0F);
 
+struct GatedDeltaNetResult {
+    std::vector<float> output; // [sequence, value_dim]
+    std::vector<float> state;  // [key_dim, value_dim]
+};
+
+// Single-head rectangular Gated Delta Net reference recurrence. Gates are
+// either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
+// State is row-major [key_dim, value_dim]. Outputs use post-update state.
+[[nodiscard]] GatedDeltaNetResult gated_delta_net(
+    std::span<const float> query,
+    std::span<const float> key,
+    std::span<const float> value,
+    std::span<const float> gate,
+    std::span<const float> beta,
+    std::span<const float> initial_state,
+    std::size_t sequence,
+    std::size_t key_dim,
+    std::size_t value_dim);
+
 // CPU reference matrix-vector product for a rank-2 GGUF tensor.
 // GGUF dimensions are [input_width, output_width]; optional bias is output_width.
 [[nodiscard]] std::vector<float> gguf_matvec(
