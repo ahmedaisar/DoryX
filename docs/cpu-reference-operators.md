@@ -23,6 +23,11 @@ DoryX provides correctness-first CPU reference primitives:
   depthwise causal cross-correlation with explicit rolling history. Kernel layout
   is [channels, kernel_size]; history is [kernel_size - 1, channels].
 - `silu(input)`: numerically stable SiLU activation.
+- `dory2_gdp_core(convolved, z, alpha, a, beta_logits, initial_state, norm_weight, ...)`:
+  composes Dory2's post-convolution GDP path: split V/K/Q channels, normalize
+  Q/K, construct the softplus decay and sigmoid beta gates, execute the
+  multi-substep multi-head recurrence, apply the SiLU output gate, and perform
+  grouped RMSNorm. Returns token outputs and updated recurrent state.
 - `gated_delta_net(query, key, value, gate, beta, initial_state, sequence, key_dim, value_dim)`:
   rectangular single-head GDN recurrence. Supports scalar gates [sequence] and
   per-key gates [sequence, key_dim], with state [key_dim, value_dim]. Returns
