@@ -10,6 +10,55 @@
 
 namespace doryx {
 
+std::vector<float> residual_add(
+    const std::span<const float> left,
+    const std::span<const float> right) {
+    if (left.empty() || left.size() != right.size()) {
+        throw std::invalid_argument("Residual operands must have the same non-zero width");
+    }
+    std::vector<float> output(left.size());
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        if (!std::isfinite(left[i]) || !std::isfinite(right[i])) {
+            throw std::invalid_argument("Residual operand contains a non-finite value");
+        }
+        output[i] = left[i] + right[i];
+        if (!std::isfinite(output[i])) {
+            throw std::overflow_error("Residual addition produced a non-finite value");
+        }
+    }
+    return output;
+}
+
+std::vector<float> gguf_embedding_lookup(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    const std::string_view tensor_name,
+    const std::uint32_t token_id) {
+    const auto found = std::find_if(file.tensors.begin(), file.tensors.end(),
+        [tensor_name](const auto& tensor) { return tensor.name == tensor_name; });
+    if (found == file.tensors.end()) {
+        throw std::invalid_argument("GGUF embedding tensor not found: " + std::string{tensor_name});
+    }
+    const auto& tensor = *found;
+    if (tensor.dimensions.size() != 2 || tensor.dimensions[0] == 0 || tensor.dimensions[1] == 0) {
+        throw std::invalid_argument("GGUF embedding lookup requires a non-empty rank-2 tensor: " + tensor.name);
+    }
+    if (static_cast<std::uint64_t>(token_id) >= tensor.dimensions[1]) {
+        throw std::out_of_range("GGUF embedding token ID is outside vocabulary: " + tensor.name);
+    }
+    const auto encoded = read_gguf_tensor_row(path, file, tensor_name, token_id);
+    auto output = dequantize_gguf_tensor_row(file, tensor_name, encoded);
+    if (output.size() != tensor.dimensions[0]) {
+        throw std::runtime_error("GGUF embedding row width mismatch: " + tensor.name);
+    }
+    for (const float value : output) {
+        if (!std::isfinite(value)) {
+            throw std::runtime_error("GGUF embedding row contains a non-finite value: " + tensor.name);
+        }
+    }
+    return output;
+}
+
 std::vector<float> rms_norm(
     const std::span<const float> input,
     const std::span<const float> weight,
