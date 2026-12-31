@@ -31,7 +31,7 @@ cmake --build build --parallel
 ./build/doryx-gguf-inspect /path/to/model.gguf
 ```
 
-It reports GGUF metadata and tensor descriptors without loading tensor payloads. See [GGUF reader limitations](docs/gguf-reader.md) before using it on production model files.
+It reports GGUF metadata and tensor descriptors without loading tensor payloads. The reader currently accepts little-endian GGUF v2/v3 and rejects malformed or unsupported files. See [GGUF reader limitations](docs/gguf-reader.md) before using it on production model files.
 
 ## Documentation
 
