@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(DoryX VERSION 0.1.0 LANGUAGES CXX)
 option(DORYX_BUILD_TESTS "Build DoryX tests" ON)
+option(DORYX_ENABLE_SYCL "Build the Intel SYCL Level Zero backend (requires oneAPI DPC++)" OFF)
 
 add_library(doryx_core
     src/backend.cpp
@@ -14,6 +15,16 @@ add_library(doryx_core
     src/dory2_tensor_inventory.cpp)
 target_include_directories(doryx_core PUBLIC include)
 target_compile_features(doryx_core PUBLIC cxx_std_20)
+
+if(DORYX_ENABLE_SYCL)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+        message(FATAL_ERROR "DORYX_ENABLE_SYCL requires the Intel oneAPI DPC++ compiler (IntelLLVM)")
+    endif()
+    target_sources(doryx_core PRIVATE src/backend_sycl.cpp)
+    target_compile_definitions(doryx_core PUBLIC DORYX_ENABLE_SYCL=1)
+    target_compile_options(doryx_core PUBLIC -fsycl)
+    target_link_options(doryx_core PUBLIC -fsycl)
+endif()
 
 add_executable(doryx src/main.cpp)
 target_link_libraries(doryx PRIVATE doryx_core)
