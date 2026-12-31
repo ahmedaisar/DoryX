@@ -35,6 +35,10 @@ struct Dory2Metadata final {
     std::size_t max_loops{0};
 
     std::size_t hidden_size{0};
+    std::size_t attention_head_count{0};
+    std::size_t attention_head_count_kv{0};
+    std::size_t attention_head_size{0};
+    std::size_t feed_forward_size{0};
     std::size_t conditioning_hidden_size{0};
     std::size_t adapter_rank{0};
     bool input_mixing{false};
@@ -119,6 +123,17 @@ struct Dory2Metadata final {
     }
 
     if (metadata.hidden_size == 0 ||
+        metadata.attention_head_count == 0 ||
+        metadata.attention_head_count_kv == 0 ||
+        metadata.attention_head_count % metadata.attention_head_count_kv != 0 ||
+        metadata.attention_head_size == 0 ||
+        metadata.feed_forward_size == 0 ||
+        metadata.hidden_size > 1048576 ||
+        metadata.attention_head_count > 65536 ||
+        metadata.attention_head_count_kv > 65536 ||
+        metadata.attention_head_size > 65536 ||
+        metadata.feed_forward_size > 1048576 ||
+        metadata.attention_head_count * metadata.attention_head_size != metadata.hidden_size ||
         metadata.conditioning_hidden_size == 0 ||
         metadata.conditioning_hidden_size % 2 != 0 ||
         metadata.conditioning_hidden_size > metadata.hidden_size ||
@@ -127,10 +142,15 @@ struct Dory2Metadata final {
     }
 
     if (metadata.conv_kernel < 2 ||
+        metadata.conv_kernel > 4096 ||
         metadata.inner_size == 0 ||
+        metadata.inner_size > 1048576 ||
         metadata.state_size == 0 ||
+        metadata.state_size > 1048576 ||
         metadata.timestep_rank == 0 ||
+        metadata.timestep_rank > 65536 ||
         metadata.group_count == 0 ||
+        metadata.group_count > 65536 ||
         metadata.timestep_rank % metadata.group_count != 0 ||
         metadata.inner_size % metadata.timestep_rank != 0 ||
         metadata.householder_count == 0 ||

@@ -62,6 +62,14 @@ Dory2Metadata read_dory2_metadata(const GgufFile& file) {
     metadata.max_loops = require_unsigned(file, "dory2.loop_conditioning.max_loops");
 
     metadata.hidden_size = require_unsigned(file, "dory2.embedding_length");
+    metadata.attention_head_count = require_unsigned(file, "dory2.attention.head_count");
+    metadata.attention_head_count_kv = require_unsigned(file, "dory2.attention.head_count_kv");
+    metadata.attention_head_size = require_unsigned(file, "dory2.attention.key_length");
+    const auto value_head_size = require_unsigned(file, "dory2.attention.value_length");
+    if (value_head_size != metadata.attention_head_size) {
+        throw std::runtime_error("Dory2 GGUF: key/value attention head sizes must match");
+    }
+    metadata.feed_forward_size = require_unsigned(file, "dory2.feed_forward_length");
     metadata.conditioning_hidden_size =
         require_unsigned(file, "dory2.loop_conditioning.hidden_size");
     metadata.adapter_rank = require_unsigned(file, "dory2.loop_adapter_rank");

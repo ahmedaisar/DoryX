@@ -77,6 +77,11 @@ doryx::GgufFile make_dory2_gguf_metadata(const std::string& pattern) {
     file.metadata.emplace("dory2.num_loops", std::uint64_t{2});
     file.metadata.emplace("dory2.loop_conditioning.max_loops", std::uint64_t{4});
     file.metadata.emplace("dory2.embedding_length", std::uint64_t{256});
+    file.metadata.emplace("dory2.attention.head_count", std::uint64_t{8});
+    file.metadata.emplace("dory2.attention.head_count_kv", std::uint64_t{2});
+    file.metadata.emplace("dory2.attention.key_length", std::uint64_t{32});
+    file.metadata.emplace("dory2.attention.value_length", std::uint64_t{32});
+    file.metadata.emplace("dory2.feed_forward_length", std::uint64_t{1024});
     file.metadata.emplace("dory2.loop_conditioning.hidden_size", std::uint64_t{128});
     file.metadata.emplace("dory2.loop_adapter_rank", std::uint64_t{16});
     file.metadata.emplace("dory2.loop_input_mixing", false);
@@ -114,6 +119,10 @@ doryx::Dory2Metadata make_valid_metadata(std::string& pattern) {
     metadata.num_loops = 2;
     metadata.max_loops = 4;
     metadata.hidden_size = 256;
+    metadata.attention_head_count = 8;
+    metadata.attention_head_count_kv = 2;
+    metadata.attention_head_size = 32;
+    metadata.feed_forward_size = 1024;
     metadata.conditioning_hidden_size = 128;
     metadata.adapter_rank = 16;
     metadata.conv_kernel = 4;
@@ -201,16 +210,19 @@ int main() {
     // The reference loader requires a distinct set of tensors for each physical
     // layer kind. Construct a synthetic complete inventory from the manifest.
     doryx::GgufFile tensor_file;
+    tensor_file.metadata.emplace("tokenizer.ggml.tokens",
+        doryx::GgufArraySummary{doryx::GgufValueType::string, 32000});
     const auto manifest = doryx::inspect_dory2_tensors(adapted, tensor_file);
     for (const auto& name : manifest.required) {
         doryx::GgufTensorInfo tensor;
         tensor.name = name;
-        tensor.dimensions = {1};
+        tensor.dimensions = manifest.expected_dimensions.at(name);
         tensor_file.tensors.push_back(std::move(tensor));
     }
     const auto complete_inventory = doryx::inspect_dory2_tensors(adapted, tensor_file);
     assert(complete_inventory.complete());
     assert(complete_inventory.missing_optional.size() == 3);
+    assert(complete_inventory.shape_mismatches.empty());
     assert(std::find(complete_inventory.missing_optional.begin(),
                      complete_inventory.missing_optional.end(), "output.weight") !=
            complete_inventory.missing_optional.end());
@@ -224,6 +236,18 @@ int main() {
                      "blk.14.ssm_a") != complete_inventory.required.end());
     assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
                      "blk.23.attn_output.weight") != complete_inventory.required.end());
+
+
+    auto wrong_shape_file = tensor_file;
+    for (auto& tensor : wrong_shape_file.tensors) {
+        if (tensor.name == "blk.14.ssm_conv1d.weight") {
+            tensor.dimensions[0] += 1;
+        }
+    }
+    const auto wrong_shape_inventory = doryx::inspect_dory2_tensors(adapted, wrong_shape_file);
+    assert(!wrong_shape_inventory.complete());
+    assert(wrong_shape_inventory.shape_mismatches.size() == 1);
+    assert(wrong_shape_inventory.shape_mismatches[0].name == "blk.14.ssm_conv1d.weight");
 
     tensor_file.tensors.erase(
         std::remove_if(tensor_file.tensors.begin(), tensor_file.tensors.end(),

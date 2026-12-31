@@ -29,7 +29,7 @@ The current development build includes a metadata-only inspector:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel
 ./build/doryx-gguf-inspect /path/to/model.gguf
-# Dory2 metadata + required tensor-name validation
+# Dory2 metadata + required tensor-name and shape validation
 ./build/doryx-gguf-inspect --dory2 /path/to/dory2.gguf
 ```
 
