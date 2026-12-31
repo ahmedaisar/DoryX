@@ -254,8 +254,8 @@ int main() {
         const auto batch_output = doryx::gguf_matmul(path, file, "matrix", batch_input, 2, bias);
         require(batch_output.size() == 70, "Matmul output size mismatch");
         close(batch_output[0], 14.5F, 1e-6F, "Matmul first token first row mismatch");
-        close(batch_output[1], 5.5F, 1e-6F, "Matmul second token first row mismatch");
-        close(batch_output[68], 490.5F, 1e-6F, "Matmul first token last row mismatch");
+        close(batch_output[35], 5.5F, 1e-6F, "Matmul second token first row mismatch");
+        close(batch_output[34], 490.5F, 1e-6F, "Matmul first token last row mismatch");
         close(batch_output[69], 175.5F, 1e-6F, "Matmul second token last row mismatch");
 
         std::filesystem::remove(path);
