@@ -1,5 +1,6 @@
 #include "doryx/backend.hpp"
 #include "doryx/dory2_metadata.hpp"
+#include "doryx/dory2_gguf_adapter.hpp"
 #include "doryx/gguf_reader.hpp"
 #include "doryx/model_config.hpp"
 
@@ -62,6 +63,29 @@ std::string make_gguf_fixture() {
     }
     bytes.append(24, '\0');
     return bytes;
+}
+
+doryx::GgufFile make_dory2_gguf_metadata(const std::string& pattern) {
+    doryx::GgufFile file;
+    file.metadata.emplace("general.architecture", std::string{"dory2"});
+    file.metadata.emplace("dory2.input_layer_count", std::uint64_t{14});
+    file.metadata.emplace("dory2.recurrent_layer_count", std::uint64_t{24});
+    file.metadata.emplace("dory2.output_layer_count", std::uint64_t{14});
+    file.metadata.emplace("dory2.num_loops", std::uint64_t{2});
+    file.metadata.emplace("dory2.loop_conditioning.max_loops", std::uint64_t{4});
+    file.metadata.emplace("dory2.embedding_length", std::uint64_t{256});
+    file.metadata.emplace("dory2.loop_conditioning.hidden_size", std::uint64_t{128});
+    file.metadata.emplace("dory2.loop_adapter_rank", std::uint64_t{16});
+    file.metadata.emplace("dory2.loop_input_mixing", false);
+    file.metadata.emplace("dory2.ssm.conv_kernel", std::uint64_t{4});
+    file.metadata.emplace("dory2.ssm.inner_size", std::uint64_t{256});
+    file.metadata.emplace("dory2.ssm.state_size", std::uint64_t{64});
+    file.metadata.emplace("dory2.ssm.time_step_rank", std::uint64_t{8});
+    file.metadata.emplace("dory2.ssm.group_count", std::uint64_t{2});
+    file.metadata.emplace("dory2.ssm.householder_count", std::uint64_t{2});
+    file.metadata.emplace("dory2.layer_pattern", pattern);
+    file.metadata.emplace("dory2.recurrent_kv_cache_mode", std::string{"per_loop"});
+    return file;
 }
 
 template <typename Callback>
@@ -145,6 +169,30 @@ int main() {
     metadata.fused_qkv = false;
     metadata.cache_mode = doryx::RecurrentKvCacheMode::last_loop;
     assert(doryx::validate_dory2_metadata(metadata) == doryx::Dory2MetadataError::none);
+
+
+    const auto dory2_file = make_dory2_gguf_metadata(pattern);
+    const auto adapted = doryx::read_dory2_metadata(dory2_file);
+    assert(doryx::validate_dory2_metadata(adapted) == doryx::Dory2MetadataError::none);
+    assert(adapted.hidden_size == 256);
+    assert(adapted.state_size == 64);
+    assert(adapted.layer_pattern == pattern);
+
+    expect_gguf_error([&] {
+        auto invalid = dory2_file;
+        invalid.metadata.erase("dory2.num_loops");
+        static_cast<void>(doryx::read_dory2_metadata(invalid));
+    });
+    expect_gguf_error([&] {
+        auto invalid = dory2_file;
+        invalid.metadata["general.architecture"] = std::string{"llama"};
+        static_cast<void>(doryx::read_dory2_metadata(invalid));
+    });
+    expect_gguf_error([&] {
+        auto invalid = dory2_file;
+        invalid.metadata["dory2.recurrent_kv_cache_mode"] = std::string{"unknown"};
+        static_cast<void>(doryx::read_dory2_metadata(invalid));
+    });
 
     const auto fixture = make_gguf_fixture();
     std::istringstream valid_input(fixture, std::ios::binary);
