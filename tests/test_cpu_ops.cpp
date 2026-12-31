@@ -85,6 +85,23 @@ int main() {
         close(activated[2], 2.25F, 0.0F, "ReLU2 positive mismatch");
         close(activated[3], 9.0F, 0.0F, "ReLU2 large positive mismatch");
 
+        const std::array<float, 3> activation_logits{-100.0F, 0.0F, 100.0F};
+        const auto sigmoid_values = doryx::sigmoid(activation_logits);
+        close(sigmoid_values[0], 0.0F, 1e-6F, "Sigmoid negative saturation mismatch");
+        close(sigmoid_values[1], 0.5F, 1e-6F, "Sigmoid midpoint mismatch");
+        close(sigmoid_values[2], 1.0F, 1e-6F, "Sigmoid positive saturation mismatch");
+        const auto softplus_values = doryx::softplus(activation_logits);
+        close(softplus_values[0], 0.0F, 1e-6F, "Softplus negative saturation mismatch");
+        close(softplus_values[1], std::log(2.0F), 1e-6F, "Softplus midpoint mismatch");
+        close(softplus_values[2], 100.0F, 1e-6F, "Softplus positive linear regime mismatch");
+
+        const std::array<float, 4> l2_input{3.0F, 4.0F, 0.0F, 2.0F};
+        const auto l2 = doryx::l2_normalize_rows(l2_input, 2, 2);
+        close(l2[0], 0.6F, 1e-6F, "L2 first row first value mismatch");
+        close(l2[1], 0.8F, 1e-6F, "L2 first row second value mismatch");
+        close(l2[2], 0.0F, 1e-6F, "L2 second row first value mismatch");
+        close(l2[3], 1.0F, 1e-6F, "L2 second row second value mismatch");
+
         const std::array<float, 2> logits{1000.0F, 1001.0F};
         const auto probabilities = doryx::softmax(logits);
         close(probabilities[0], 0.26894143F, 1e-6F, "Softmax first probability mismatch");
