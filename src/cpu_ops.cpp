@@ -483,8 +483,20 @@ GatedDeltaNetResult dory2_gdp_core(
 
     query = l2_normalize_rows(query, tokens * key_heads, key_head_dim, 1e-6F);
     key = l2_normalize_rows(key, sequence * key_heads, key_head_dim, 1e-6F);
+    // GGML recurrent cache layout is [key_dim, value_dim, heads], with
+    // key_dim contiguous. Convert to the row-major [heads, key_dim, value_dim]
+    // layout used by the standalone reference recurrence.
+    std::vector<float> state_row_major(state_width);
+    for (std::size_t head = 0; head < value_heads; ++head) {
+        for (std::size_t key_index = 0; key_index < key_head_dim; ++key_index) {
+            for (std::size_t value_index = 0; value_index < value_head_dim; ++value_index) {
+                state_row_major[head * key_head_dim * value_head_dim + key_index * value_head_dim + value_index] =
+                    initial_state[head * value_head_dim * key_head_dim + value_index * key_head_dim + key_index];
+            }
+        }
+    }
     auto result = gated_delta_product(
-        query, key, value, gate, beta, initial_state, tokens, steps,
+        query, key, value, gate, beta, state_row_major, tokens, steps,
         key_heads, value_heads, key_head_dim, value_head_dim);
 
     const auto z_activation = silu(z);
@@ -503,6 +515,16 @@ GatedDeltaNetResult dory2_gdp_core(
                 result.output.begin() + static_cast<std::ptrdiff_t>(offset));
         }
     }
+    std::vector<float> state_ggml_layout(state_width);
+    for (std::size_t head = 0; head < value_heads; ++head) {
+        for (std::size_t key_index = 0; key_index < key_head_dim; ++key_index) {
+            for (std::size_t value_index = 0; value_index < value_head_dim; ++value_index) {
+                state_ggml_layout[head * value_head_dim * key_head_dim + value_index * key_head_dim + key_index] =
+                    result.state[head * key_head_dim * value_head_dim + key_index * value_head_dim + value_index];
+            }
+        }
+    }
+    result.state = std::move(state_ggml_layout);
     return result;
 }
 
