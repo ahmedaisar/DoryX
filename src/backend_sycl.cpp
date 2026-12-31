@@ -55,7 +55,7 @@ std::vector<BackendInfo> discover_backends() {
         device.get_info<sycl::info::device::name>(),
         device.get_info<sycl::info::device::vendor>(),
         device.get_info<sycl::info::device::driver_version>(),
-        "Device discovered; run --require-gpu to verify allocation and compute"
+        "Device discovered; run --gpu-smoke to verify allocation, compute and GDP parity"
     });
     return result;
 }
