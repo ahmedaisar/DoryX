@@ -3,6 +3,7 @@
 #include "doryx/gguf_dequantize.hpp"
 #include "doryx/gguf_tensor_reader.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
