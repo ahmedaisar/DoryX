@@ -29,10 +29,12 @@ The current development build includes a metadata-only inspector:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build --parallel
 ./build/doryx-gguf-inspect /path/to/model.gguf
+# Dory2 metadata + required tensor-name validation
+./build/doryx-gguf-inspect --dory2 /path/to/dory2.gguf
 ```
 
 It reports GGUF metadata and tensor descriptors without loading tensor payloads. The reader currently accepts little-endian GGUF v2/v3 and rejects malformed or unsupported files. See [GGUF reader limitations](docs/gguf-reader.md) before using it on production model files.
 
 ## Documentation
 
-See [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), [Development](docs/development.md), [Dory2 model facts](docs/dory2-model.md), [Reference runtime](docs/reference-runtime.md), and [GGUF reader](docs/gguf-reader.md).
+See [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), [Development](docs/development.md), [Dory2 model facts](docs/dory2-model.md), [Reference runtime](docs/reference-runtime.md), and [GGUF reader](docs/gguf-reader.md), [Dory2 tensor inventory](docs/dory2-tensor-inventory.md).
