@@ -24,8 +24,9 @@ DoryX provides correctness-first CPU reference primitives:
 - `gated_delta_net(query, key, value, gate, beta, initial_state, sequence, key_dim, value_dim)`:
   rectangular single-head GDN recurrence. Supports scalar gates [sequence] and
   per-key gates [sequence, key_dim], with state [key_dim, value_dim]. Returns
-  per-token outputs and final recurrent state. It follows the pinned llama.cpp
-  recurrence ordering: decay state, compute beta-scaled prediction residual,
+  per-token outputs and final recurrent state. The multi-head wrapper supports
+  Dory2-style 8 key/query heads broadcast across 96 value heads. It follows the
+  pinned llama.cpp recurrence ordering: decay state, compute beta-scaled prediction residual,
   update state with the key outer product, then read output from updated state.
 
 The attention primitive handles grouped-query head mapping and stable softmax.
