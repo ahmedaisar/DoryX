@@ -5,6 +5,7 @@
 #include "doryx/gguf_storage.hpp"
 #include "doryx/gguf_tensor_reader.hpp"
 #include "doryx/gguf_dequantize.hpp"
+#include "doryx/cpu_ops.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -95,16 +96,51 @@ void validate_sampled_decoding(const std::filesystem::path& path, const doryx::G
         throw std::runtime_error("Sampled dequantization did not cover every tensor type in the checkpoint");
     }
 }
+void validate_real_matvec_smoke(const std::filesystem::path& path, const doryx::GgufFile& model) {
+    struct Case { const char* name; std::uint32_t type; std::uint64_t output_width; };
+    constexpr Case cases[] = {
+        {"blk.0.attn_gate.weight", 12, 3072},
+        {"blk.0.attn_v.weight", 14, 9216}
+    };
+    for (const auto& test : cases) {
+        const auto found = std::find_if(model.tensors.begin(), model.tensors.end(),
+            [&](const auto& tensor) { return tensor.name == test.name; });
+        if (found == model.tensors.end() || found->dimensions.size() != 2 ||
+            found->dimensions[0] != 3072 || found->dimensions[1] != test.output_width ||
+            found->tensor_type != test.type) {
+            throw std::runtime_error(std::string("Unexpected checkpoint tensor descriptor for matvec smoke: ") + test.name);
+        }
+        std::vector<float> input(static_cast<std::size_t>(found->dimensions[0]));
+        for (std::size_t i = 0; i < input.size(); ++i) {
+            input[i] = 0.1F * std::sin(static_cast<float>(i) * 0.017F);
+        }
+        const auto output = doryx::gguf_matvec(path, model, test.name, input);
+        float minimum = std::numeric_limits<float>::infinity();
+        float maximum = -std::numeric_limits<float>::infinity();
+        for (const float value : output) {
+            if (!std::isfinite(value)) {
+                throw std::runtime_error(std::string("Non-finite real-checkpoint matvec output: ") + test.name);
+            }
+            minimum = std::min(minimum, value);
+            maximum = std::max(maximum, value);
+        }
+        std::cout << "Matvec smoke " << test.name << ": " << output.size()
+                  << " outputs, finite range [" << minimum << ", " << maximum << "]\\n";
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     bool validate_dory2 = false;
     bool decode_samples = false;
+    bool matvec_smoke = false;
     const char* input_path = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--dory2") validate_dory2 = true;
         else if (arg == "--decode-samples") decode_samples = true;
+        else if (arg == "--matvec-smoke") matvec_smoke = true;
         else if (!arg.empty() && arg.front() == '-') {
             std::cerr << "Unknown option: " << arg << '\n';
             return 2;
@@ -115,7 +151,7 @@ int main(int argc, char** argv) {
         }
     }
     if (input_path == nullptr) {
-        std::cerr << "Usage: doryx-gguf-inspect [--dory2] [--decode-samples] <model.gguf>\n";
+        std::cerr << "Usage: doryx-gguf-inspect [--dory2] [--decode-samples] [--matvec-smoke] <model.gguf>\n";
         return 2;
     }
 
@@ -178,6 +214,7 @@ int main(int argc, char** argv) {
         }
 
         if (decode_samples) validate_sampled_decoding(path, model);
+        if (matvec_smoke) validate_real_matvec_smoke(path, model);
 
         std::cout << "\nMetadata\n";
         for (const auto& [key, value] : model.metadata) {

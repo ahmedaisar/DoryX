@@ -41,3 +41,16 @@ approximation or CPU/GPU fallback is implied.
 
 This is a sampled decoder-integrity check, not exhaustive validation of every
 weight value and not a numerical inference/parity test against a full model.
+
+
+## Real quantized matvec smoke test
+
+The checkpoint workflow also runs `--matvec-smoke` against one Q4_K matrix
+(`blk.0.attn_gate.weight`) and one Q6_K matrix (`blk.0.attn_v.weight`). It
+generates a deterministic finite input vector, executes the CPU reference GGUF
+matvec over all output rows, and checks that every result is finite. This exercises
+the batched row reader, dequantizer and matrix-vector accumulation together on
+actual quantized weights.
+
+This remains a kernel smoke test, not a layer-by-layer comparison with upstream
+llama.cpp and not end-to-end token generation.
