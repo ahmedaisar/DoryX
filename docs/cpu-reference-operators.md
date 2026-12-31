@@ -17,6 +17,10 @@ DoryX provides correctness-first CPU reference primitives:
   single-token grouped-query attention over a supplied KV sequence. Tensor
   layouts are query [query_heads, head_dim] and keys/values
   [sequence, kv_heads, head_dim].
+- `causal_conv1d(input, kernel, history, sequence, channels, kernel_size)`:
+  depthwise causal cross-correlation with explicit rolling history. Kernel layout
+  is [channels, kernel_size]; history is [kernel_size - 1, channels].
+- `silu(input)`: numerically stable SiLU activation.
 - `gated_delta_net(query, key, value, gate, beta, initial_state, sequence, key_dim, value_dim)`:
   rectangular single-head GDN recurrence. Supports scalar gates [sequence] and
   per-key gates [sequence, key_dim], with state [key_dim, value_dim]. Returns
@@ -30,6 +34,6 @@ model-specific RoPE settings, masks, cache layout and graph wiring must still
 be validated against the pinned Dory2 implementation.
 
 These operators do not yet implement Dory2's complete multi-head GDP block,
-Householder projections, convolution, loop conditioning,
+Householder projections, loop conditioning,
 tokenization, sampling or end-to-end inference. No GPU execution or CPU/GPU
 fallback policy is implied.
