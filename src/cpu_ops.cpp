@@ -670,6 +670,51 @@ GatedDeltaNetResult gated_delta_net(
     return result;
 }
 
+CausalConv1DResult gguf_causal_conv1d(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    const std::string_view tensor_name,
+    const std::span<const float> input,
+    const std::span<const float> history,
+    const std::size_t sequence,
+    const std::size_t channels,
+    const std::size_t kernel_size) {
+    const auto found = std::find_if(file.tensors.begin(), file.tensors.end(),
+        [tensor_name](const auto& tensor) { return tensor.name == tensor_name; });
+    if (found == file.tensors.end()) {
+        throw std::invalid_argument("GGUF convolution tensor not found: " + std::string{tensor_name});
+    }
+    if (found->dimensions.size() != 2 || found->dimensions[0] != kernel_size ||
+        found->dimensions[1] != channels) {
+        throw std::invalid_argument("GGUF convolution tensor must have dimensions [kernel_size, channels]");
+    }
+    if (channels == 0 || kernel_size == 0 ||
+        channels > std::numeric_limits<std::size_t>::max() / kernel_size) {
+        throw std::invalid_argument("GGUF convolution dimensions exceed host limits");
+    }
+    std::vector<float> kernel(channels * kernel_size);
+    constexpr std::uint64_t batch_capacity = 32;
+    for (std::uint64_t first_row = 0; first_row < channels;) {
+        const auto batch_rows = std::min<std::uint64_t>(batch_capacity, channels - first_row);
+        const auto encoded_rows = read_gguf_tensor_rows(
+            path, file, tensor_name, first_row, batch_rows);
+        const auto row_bytes = encoded_rows.size() / static_cast<std::size_t>(batch_rows);
+        for (std::uint64_t local_row = 0; local_row < batch_rows; ++local_row) {
+            const auto begin = encoded_rows.begin() +
+                static_cast<std::ptrdiff_t>(local_row * row_bytes);
+            const std::vector<std::byte> encoded(begin, begin + static_cast<std::ptrdiff_t>(row_bytes));
+            const auto weights = dequantize_gguf_tensor_row(file, tensor_name, encoded);
+            if (weights.size() != kernel_size) {
+                throw std::runtime_error("GGUF convolution kernel row width mismatch");
+            }
+            std::copy(weights.begin(), weights.end(),
+                kernel.begin() + static_cast<std::ptrdiff_t>((first_row + local_row) * kernel_size));
+        }
+        first_row += batch_rows;
+    }
+    return causal_conv1d(input, kernel, history, sequence, channels, kernel_size);
+}
+
 std::vector<float> gguf_matmul(
     const std::filesystem::path& path,
     const GgufFile& file,
