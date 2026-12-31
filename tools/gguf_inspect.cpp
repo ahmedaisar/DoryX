@@ -2,6 +2,7 @@
 #include "doryx/dory2_metadata.hpp"
 #include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
+#include "doryx/gguf_storage.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -33,6 +34,18 @@ int main(int argc, char** argv) {
                   << "Tensor data offset: " << model.data_offset << '\n'
                   << "Metadata entries: " << model.metadata.size() << '\n'
                   << "Tensors: " << model.tensors.size() << '\n';
+
+        const auto storage = doryx::validate_gguf_storage(model, file_size);
+        std::cout << "\nGGUF storage validation: " << (storage.valid() ? "valid" : "INVALID") << '\n'
+                  << "Validated tensors: " << storage.validated_tensors << '\n'
+                  << "Unsupported tensors: " << storage.unsupported_tensors << '\n'
+                  << "Known tensor bytes: " << storage.known_tensor_bytes << '\n';
+        for (const auto& issue : storage.issues) {
+            std::cout << "  "
+                      << (issue.severity == doryx::GgufStorageIssue::Severity::error ? "ERROR" : "WARNING")
+                      << " " << issue.tensor_name << ": " << issue.message << '\n';
+        }
+        if (!storage.valid()) return 1;
 
         if (validate_dory2) {
             const auto metadata = doryx::read_dory2_metadata(model);
