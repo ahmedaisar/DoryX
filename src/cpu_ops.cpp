@@ -409,6 +409,101 @@ GatedDeltaNetResult gated_delta_net_multihead(
     return result;
 }
 
+GatedDeltaNetResult dory2_gdp_core(
+    const std::span<const float> convolved,
+    const std::span<const float> z,
+    const std::span<const float> alpha,
+    const std::span<const float> a,
+    const std::span<const float> beta_logits,
+    const std::span<const float> initial_state,
+    const std::span<const float> norm_weight,
+    const std::size_t tokens,
+    const std::size_t steps,
+    const std::size_t key_heads,
+    const std::size_t value_heads,
+    const std::size_t key_head_dim,
+    const std::size_t value_head_dim,
+    const float rms_epsilon) {
+    const auto product = [](const std::size_t x, const std::size_t y) {
+        if (x == 0 || y == 0 || x > std::numeric_limits<std::size_t>::max() / y) {
+            throw std::invalid_argument("Dory2 GDP dimensions must be positive and fit host limits");
+        }
+        return x * y;
+    };
+    if (tokens == 0 || steps == 0 || key_heads == 0 || value_heads == 0 ||
+        key_head_dim == 0 || value_head_dim == 0 || value_heads % key_heads != 0 ||
+        !(rms_epsilon > 0.0F) || !std::isfinite(rms_epsilon)) {
+        throw std::invalid_argument("Dory2 GDP dimensions or RMS epsilon are invalid");
+    }
+    const std::size_t key_width = product(key_heads, key_head_dim);
+    const std::size_t value_width = product(value_heads, value_head_dim);
+    const std::size_t state_width = product(value_heads, product(key_head_dim, value_head_dim));
+    const std::size_t stepped_key_width = product(steps, key_width);
+    const std::size_t stepped_value_width = product(steps, value_width);
+    if (stepped_value_width > std::numeric_limits<std::size_t>::max() - stepped_key_width - key_width) {
+        throw std::overflow_error("Dory2 GDP convolution width exceeds host limits");
+    }
+    const std::size_t conv_width = stepped_value_width + stepped_key_width + key_width;
+    const std::size_t sequence = product(tokens, steps);
+    if (convolved.size() != product(tokens, conv_width) ||
+        z.size() != product(tokens, value_width) ||
+        alpha.size() != product(tokens, value_heads) || a.size() != value_heads ||
+        beta_logits.size() != product(sequence, value_heads) ||
+        initial_state.size() != state_width || norm_weight.size() != value_width) {
+        throw std::invalid_argument("Dory2 GDP input tensor dimensions are inconsistent");
+    }
+
+    std::vector<float> query(product(tokens, key_width));
+    std::vector<float> key(product(sequence, key_width));
+    std::vector<float> value(product(sequence, value_width));
+    std::vector<float> gate(product(sequence, value_heads), 0.0F);
+    const auto beta = sigmoid(beta_logits);
+    const auto alpha_positive = softplus(alpha);
+
+    for (std::size_t token = 0; token < tokens; ++token) {
+        const float* conv_row = convolved.data() + token * conv_width;
+        std::copy_n(conv_row + stepped_value_width + stepped_key_width, key_width,
+            query.begin() + static_cast<std::ptrdiff_t>(token * key_width));
+        for (std::size_t step = 0; step < steps; ++step) {
+            const std::size_t sequence_index = token * steps + step;
+            std::copy_n(conv_row + step * value_width, value_width,
+                value.begin() + static_cast<std::ptrdiff_t>(sequence_index * value_width));
+            std::copy_n(conv_row + stepped_value_width + step * key_width, key_width,
+                key.begin() + static_cast<std::ptrdiff_t>(sequence_index * key_width));
+            if (step == 0) {
+                for (std::size_t head = 0; head < value_heads; ++head) {
+                    gate[sequence_index * value_heads + head] =
+                        alpha_positive[token * value_heads + head] * a[head];
+                }
+            }
+        }
+    }
+
+    query = l2_normalize_rows(query, tokens * key_heads, key_head_dim, 1e-6F);
+    key = l2_normalize_rows(key, sequence * key_heads, key_head_dim, 1e-6F);
+    auto result = gated_delta_product(
+        query, key, value, gate, beta, initial_state, tokens, steps,
+        key_heads, value_heads, key_head_dim, value_head_dim);
+
+    const auto z_activation = silu(z);
+    for (std::size_t i = 0; i < result.output.size(); ++i) {
+        result.output[i] *= z_activation[i];
+    }
+    const std::size_t norm_group_width = value_width / key_heads;
+    for (std::size_t token = 0; token < tokens; ++token) {
+        for (std::size_t group = 0; group < key_heads; ++group) {
+            const std::size_t offset = token * value_width + group * norm_group_width;
+            const auto normalized = rms_norm(
+                std::span<const float>{result.output.data() + offset, norm_group_width},
+                std::span<const float>{norm_weight.data() + group * norm_group_width, norm_group_width},
+                rms_epsilon);
+            std::copy(normalized.begin(), normalized.end(),
+                result.output.begin() + static_cast<std::ptrdiff_t>(offset));
+        }
+    }
+    return result;
+}
+
 GatedDeltaNetResult gated_delta_product(
     const std::span<const float> query,
     const std::span<const float> key,
