@@ -1,15 +1,18 @@
 #include "doryx/backend.hpp"
 #include "doryx/dory2_metadata.hpp"
 #include "doryx/dory2_gguf_adapter.hpp"
+#include "doryx/dory2_tensor_inventory.hpp"
 #include "doryx/gguf_reader.hpp"
 #include "doryx/model_config.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -193,6 +196,44 @@ int main() {
         invalid.metadata["dory2.recurrent_kv_cache_mode"] = std::string{"unknown"};
         static_cast<void>(doryx::read_dory2_metadata(invalid));
     });
+
+
+    // The reference loader requires a distinct set of tensors for each physical
+    // layer kind. Construct a synthetic complete inventory from the manifest.
+    doryx::GgufFile tensor_file;
+    const auto manifest = doryx::inspect_dory2_tensors(adapted, tensor_file);
+    for (const auto& name : manifest.required) {
+        doryx::GgufTensorInfo tensor;
+        tensor.name = name;
+        tensor.dimensions = {1};
+        tensor_file.tensors.push_back(std::move(tensor));
+    }
+    const auto complete_inventory = doryx::inspect_dory2_tensors(adapted, tensor_file);
+    assert(complete_inventory.complete());
+    assert(complete_inventory.missing_optional.size() == 3);
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "output.weight") !=
+           complete_inventory.missing_optional.end());
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "loop_input_mix.weight") !=
+           complete_inventory.missing_optional.end());
+    assert(std::find(complete_inventory.missing_optional.begin(),
+                     complete_inventory.missing_optional.end(), "loop_input_mix.bias") !=
+           complete_inventory.missing_optional.end());
+    assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
+                     "blk.14.ssm_a") != complete_inventory.required.end());
+    assert(std::find(complete_inventory.required.begin(), complete_inventory.required.end(),
+                     "blk.23.attn_output.weight") != complete_inventory.required.end());
+
+    tensor_file.tensors.erase(
+        std::remove_if(tensor_file.tensors.begin(), tensor_file.tensors.end(),
+            [](const auto& tensor) { return tensor.name == "blk.14.ssm_conv1d.weight"; }),
+        tensor_file.tensors.end());
+    const auto incomplete_inventory = doryx::inspect_dory2_tensors(adapted, tensor_file);
+    assert(!incomplete_inventory.complete());
+    assert(std::find(incomplete_inventory.missing_required.begin(),
+                     incomplete_inventory.missing_required.end(),
+                     "blk.14.ssm_conv1d.weight") != incomplete_inventory.missing_required.end());
 
     const auto fixture = make_gguf_fixture();
     std::istringstream valid_input(fixture, std::ios::binary);
