@@ -269,6 +269,86 @@ std::vector<float> silu(const std::span<const float> input) {
     return output;
 }
 
+GatedDeltaNetResult gated_delta_net_multihead(
+    const std::span<const float> query,
+    const std::span<const float> key,
+    const std::span<const float> value,
+    const std::span<const float> gate,
+    const std::span<const float> beta,
+    const std::span<const float> initial_state,
+    const std::size_t sequence,
+    const std::size_t key_heads,
+    const std::size_t value_heads,
+    const std::size_t key_dim,
+    const std::size_t value_dim) {
+    const auto product = [](const std::size_t a, const std::size_t b) {
+        if (a == 0 || b == 0 || a > std::numeric_limits<std::size_t>::max() / b) {
+            throw std::invalid_argument("Multi-head GDN dimensions must be positive and fit host limits");
+        }
+        return a * b;
+    };
+    if (value_heads % key_heads != 0) {
+        throw std::invalid_argument("Multi-head GDN requires value_heads divisible by key_heads");
+    }
+    const std::size_t qk_width = product(sequence, product(key_heads, key_dim));
+    const std::size_t value_width = product(sequence, product(value_heads, value_dim));
+    const std::size_t state_width = product(value_heads, product(key_dim, value_dim));
+    const std::size_t scalar_gate_width = product(sequence, value_heads);
+    const std::size_t vector_gate_width = product(scalar_gate_width, key_dim);
+    if (query.size() != qk_width || key.size() != qk_width ||
+        value.size() != value_width || beta.size() != scalar_gate_width ||
+        (gate.size() != scalar_gate_width && gate.size() != vector_gate_width) ||
+        initial_state.size() != state_width) {
+        throw std::invalid_argument("Multi-head GDN tensor dimensions are inconsistent");
+    }
+
+    const bool per_key_gate = gate.size() == vector_gate_width;
+    GatedDeltaNetResult result;
+    result.output.resize(value_width);
+    result.state.resize(state_width);
+    std::vector<float> head_query(product(sequence, key_dim));
+    std::vector<float> head_key(head_query.size());
+    std::vector<float> head_value(product(sequence, value_dim));
+    std::vector<float> head_gate(per_key_gate ? product(sequence, key_dim) : sequence);
+    std::vector<float> head_beta(sequence);
+    std::vector<float> head_state(product(key_dim, value_dim));
+
+    for (std::size_t head = 0; head < value_heads; ++head) {
+        const std::size_t source_head = head % key_heads;
+        for (std::size_t token = 0; token < sequence; ++token) {
+            const auto q_offset = (token * key_heads + source_head) * key_dim;
+            const auto v_offset = (token * value_heads + head) * value_dim;
+            std::copy_n(query.begin() + static_cast<std::ptrdiff_t>(q_offset), key_dim,
+                head_query.begin() + static_cast<std::ptrdiff_t>(token * key_dim));
+            std::copy_n(key.begin() + static_cast<std::ptrdiff_t>(q_offset), key_dim,
+                head_key.begin() + static_cast<std::ptrdiff_t>(token * key_dim));
+            std::copy_n(value.begin() + static_cast<std::ptrdiff_t>(v_offset), value_dim,
+                head_value.begin() + static_cast<std::ptrdiff_t>(token * value_dim));
+            const std::size_t gate_offset = per_key_gate
+                ? (token * value_heads + head) * key_dim
+                : token * value_heads + head;
+            const std::size_t gate_count = per_key_gate ? key_dim : 1;
+            std::copy_n(gate.begin() + static_cast<std::ptrdiff_t>(gate_offset), gate_count,
+                head_gate.begin() + static_cast<std::ptrdiff_t>(token * gate_count));
+            head_beta[token] = beta[token * value_heads + head];
+        }
+        const std::size_t state_offset = head * key_dim * value_dim;
+        std::copy_n(initial_state.begin() + static_cast<std::ptrdiff_t>(state_offset),
+            head_state.size(), head_state.begin());
+        const auto head_result = gated_delta_net(
+            head_query, head_key, head_value, head_gate, head_beta, head_state,
+            sequence, key_dim, value_dim);
+        for (std::size_t token = 0; token < sequence; ++token) {
+            const std::size_t destination = (token * value_heads + head) * value_dim;
+            std::copy_n(head_result.output.begin() + static_cast<std::ptrdiff_t>(token * value_dim),
+                value_dim, result.output.begin() + static_cast<std::ptrdiff_t>(destination));
+        }
+        std::copy(head_result.state.begin(), head_result.state.end(),
+            result.state.begin() + static_cast<std::ptrdiff_t>(state_offset));
+    }
+    return result;
+}
+
 GatedDeltaNetResult gated_delta_net(
     const std::span<const float> query,
     const std::span<const float> key,
