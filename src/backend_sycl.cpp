@@ -1,5 +1,7 @@
 #include "doryx/backend.hpp"
 #include "doryx/cpu_ops.hpp"
+#include "doryx/gguf_storage.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
 
 #include <sycl/sycl.hpp>
 #include <sycl/ext/oneapi/backend/level_zero.hpp>
@@ -7,6 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -33,6 +38,120 @@ std::vector<sycl::device> intel_level_zero_devices() {
     }
     return result;
 }
+
+inline std::uint16_t device_load_u16(const std::uint8_t* p) {
+    return static_cast<std::uint16_t>(p[0]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8U);
+}
+
+inline std::uint32_t device_load_u32(const std::uint8_t* p) {
+    return static_cast<std::uint32_t>(p[0]) |
+        (static_cast<std::uint32_t>(p[1]) << 8U) |
+        (static_cast<std::uint32_t>(p[2]) << 16U) |
+        (static_cast<std::uint32_t>(p[3]) << 24U);
+}
+
+inline float device_half_to_float(const std::uint16_t half) {
+    const std::uint32_t sign = static_cast<std::uint32_t>(half & 0x8000U) << 16U;
+    std::uint32_t exponent = (half >> 10U) & 0x1fU;
+    std::uint32_t mantissa = half & 0x03ffU;
+    std::uint32_t bits = 0;
+    if (exponent == 0) {
+        if (mantissa == 0) {
+            bits = sign;
+        } else {
+            int shift = 0;
+            while ((mantissa & 0x0400U) == 0) { mantissa <<= 1U; ++shift; }
+            mantissa &= 0x03ffU;
+            const auto exp32 = static_cast<std::uint32_t>(127 - 15 - shift + 1);
+            bits = sign | (exp32 << 23U) | (mantissa << 13U);
+        }
+    } else if (exponent == 0x1fU) {
+        bits = sign | 0x7f800000U | (mantissa << 13U);
+    } else {
+        exponent += 127U - 15U;
+        bits = sign | (exponent << 23U) | (mantissa << 13U);
+    }
+    return sycl::bit_cast<float>(bits);
+}
+
+inline void device_get_scale_min_k4(
+    const int index, const std::uint8_t* scales, std::uint8_t& scale, std::uint8_t& minimum) {
+    if (index < 4) {
+        scale = scales[index] & 63U;
+        minimum = scales[index + 4] & 63U;
+    } else {
+        scale = (scales[index + 4] & 0x0fU) | ((scales[index - 4] >> 6U) << 4U);
+        minimum = (scales[index + 4] >> 4U) | ((scales[index] >> 6U) << 4U);
+    }
+}
+
+inline float decode_device_weight(
+    const std::uint8_t* row, const std::size_t column, const std::uint32_t type) {
+    if (type == 0) {
+        return sycl::bit_cast<float>(device_load_u32(row + column * 4));
+    }
+    if (type == 1) {
+        return device_half_to_float(device_load_u16(row + column * 2));
+    }
+    if (type == 30) {
+        const std::uint32_t bits = static_cast<std::uint32_t>(device_load_u16(row + column * 2)) << 16U;
+        return sycl::bit_cast<float>(bits);
+    }
+    if (type == 12) {
+        const std::uint8_t* block = row + (column / 256) * 144;
+        const float d = device_half_to_float(device_load_u16(block));
+        const float dmin = device_half_to_float(device_load_u16(block + 2));
+        const std::uint8_t* scales = block + 4;
+        const std::uint8_t* quants = block + 16;
+        const std::size_t within = column % 256;
+        const int scale_index = static_cast<int>((within / 64) * 2 + ((within % 64) >= 32 ? 1 : 0));
+        std::uint8_t scale{}, minimum{};
+        device_get_scale_min_k4(scale_index, scales, scale, minimum);
+        const std::uint8_t packed = quants[(within / 64) * 32 + (within % 32)];
+        const std::uint8_t quant = (within % 64) < 32 ? (packed & 0x0fU) : (packed >> 4U);
+        return d * static_cast<float>(scale) * static_cast<float>(quant) -
+            dmin * static_cast<float>(minimum);
+    }
+    if (type == 14) {
+        const std::uint8_t* block = row + (column / 256) * 210;
+        const std::size_t within = column % 256;
+        const std::size_t half_block = within / 128;
+        const std::size_t local = within % 128;
+        const std::size_t group = local / 32;
+        const std::size_t lane = local % 32;
+        const std::uint8_t* low = block + half_block * 64;
+        const std::uint8_t* high = block + 128 + half_block * 32;
+        const auto* scales = reinterpret_cast<const std::int8_t*>(block + 192 + half_block * 8);
+        const std::uint8_t packed_low = (group == 1 || group == 3) ? low[lane + 32] : low[lane];
+        const std::uint8_t packed_high = high[lane];
+        int quant = 0;
+        if (group == 0) quant = (packed_low & 0x0fU) | ((packed_high & 0x03U) << 4U);
+        else if (group == 1) quant = (packed_low & 0x0fU) | (((packed_high >> 2U) & 0x03U) << 4U);
+        else if (group == 2) quant = (packed_low >> 4U) | (((packed_high >> 4U) & 0x03U) << 4U);
+        else quant = (packed_low >> 4U) | (((packed_high >> 6U) & 0x03U) << 4U);
+        const int scale_index = static_cast<int>((lane / 16) + group * 2);
+        const float d = device_half_to_float(device_load_u16(block + 208));
+        return d * static_cast<float>(scales[scale_index]) * static_cast<float>(quant - 32);
+    }
+    return 0.0F;
+}
+
+struct SharedUsmArena {
+    sycl::queue& queue;
+    std::vector<void*> pointers;
+    explicit SharedUsmArena(sycl::queue& value) : queue(value) {}
+    template <typename T>
+    T* allocate(const std::size_t count) {
+        T* pointer = sycl::malloc_shared<T>(count, queue);
+        if (pointer == nullptr) throw std::bad_alloc{};
+        pointers.push_back(static_cast<void*>(pointer));
+        return pointer;
+    }
+    ~SharedUsmArena() {
+        for (void* pointer : pointers) sycl::free(pointer, queue);
+    }
+};
 
 } // namespace
 
