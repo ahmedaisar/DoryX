@@ -53,6 +53,24 @@ namespace doryx {
     std::size_t head_dim,
     float scale = 0.0F);
 
+struct CausalConv1DResult {
+    std::vector<float> output;  // [sequence, channels]
+    std::vector<float> history; // [kernel_size - 1, channels], oldest to newest
+};
+
+// Depthwise causal cross-correlation. Kernel layout is [channels, kernel_size];
+// history contains the preceding kernel_size-1 frames.
+[[nodiscard]] CausalConv1DResult causal_conv1d(
+    std::span<const float> input,
+    std::span<const float> kernel,
+    std::span<const float> history,
+    std::size_t sequence,
+    std::size_t channels,
+    std::size_t kernel_size);
+
+// Numerically stable SiLU activation.
+[[nodiscard]] std::vector<float> silu(std::span<const float> input);
+
 struct GatedDeltaNetResult {
     std::vector<float> output; // [sequence, value_dim]
     std::vector<float> state;  // [key_dim, value_dim]
