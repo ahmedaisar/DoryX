@@ -45,6 +45,39 @@ int main() {
         catch (const std::invalid_argument&) { rejected = true; }
         require(rejected, "RMSNorm must reject non-positive epsilon");
 
+        const std::array<float, 3> residual_left{1.0F, -2.0F, 3.5F};
+        const std::array<float, 3> residual_right{4.0F, 2.0F, -0.5F};
+        const auto residual = doryx::residual_add(residual_left, residual_right);
+        close(residual[0], 5.0F, 0.0F, "Residual first element mismatch");
+        close(residual[1], 0.0F, 0.0F, "Residual second element mismatch");
+        close(residual[2], 3.0F, 0.0F, "Residual third element mismatch");
+        rejected = false;
+        try { (void)doryx::residual_add(residual_left, std::span<const float>{residual_right.data(), 2}); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected, "Residual addition must reject mismatched widths");
+
+        const auto embedding_path = std::filesystem::temp_directory_path() / "doryx-embedding-test.gguf";
+        {
+            std::ofstream output(embedding_path, std::ios::binary | std::ios::trunc);
+            require(static_cast<bool>(output), "Unable to create embedding fixture");
+            for (const float value : std::array<float, 6>{1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F}) {
+                write_f32_le(output, value);
+            }
+        }
+        doryx::GgufFile embedding_file;
+        embedding_file.data_offset = 0;
+        embedding_file.tensors.push_back({"embedding", {3, 2}, 0, 0});
+        const auto embedding = doryx::gguf_embedding_lookup(embedding_path, embedding_file, "embedding", 1);
+        require(embedding.size() == 3, "Embedding width mismatch");
+        close(embedding[0], 4.0F, 0.0F, "Embedding first value mismatch");
+        close(embedding[1], 5.0F, 0.0F, "Embedding second value mismatch");
+        close(embedding[2], 6.0F, 0.0F, "Embedding third value mismatch");
+        rejected = false;
+        try { (void)doryx::gguf_embedding_lookup(embedding_path, embedding_file, "embedding", 2); }
+        catch (const std::out_of_range&) { rejected = true; }
+        require(rejected, "Embedding lookup must reject token IDs outside vocabulary");
+        std::filesystem::remove(embedding_path);
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
