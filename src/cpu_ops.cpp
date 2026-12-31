@@ -252,6 +252,9 @@ std::vector<float> gqa_attention(
             }
         }
     }
+    for (const float item : output) {
+        if (!std::isfinite(item)) throw std::overflow_error("GQA attention produced a non-finite output");
+    }
     return output;
 }
 
@@ -322,9 +325,6 @@ std::vector<float> silu(const std::span<const float> input) {
             const float exponential = std::exp(x);
             output[i] = x * exponential / (1.0F + exponential);
         }
-    }
-    for (const float item : output) {
-        if (!std::isfinite(item)) throw std::overflow_error("GQA attention produced a non-finite output");
     }
     return output;
 }
