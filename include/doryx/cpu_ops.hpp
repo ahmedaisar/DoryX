@@ -28,6 +28,31 @@ namespace doryx {
     std::string_view tensor_name,
     std::uint32_t token_id);
 
+// Element-wise squared ReLU activation used by Dory2 MLP blocks.
+[[nodiscard]] std::vector<float> relu2(std::span<const float> input);
+
+// Numerically stable softmax over one non-empty vector.
+[[nodiscard]] std::vector<float> softmax(std::span<const float> input);
+
+// Apply rotary position embedding to one head vector. Split-half mode pairs
+// the first and second halves; interleaved mode pairs adjacent elements.
+[[nodiscard]] std::vector<float> apply_rope(
+    std::span<const float> input,
+    std::uint64_t position,
+    float theta = 10000.0F,
+    bool interleaved = false);
+
+// Single-token grouped-query attention. Keys and values are flattened as
+// [sequence, kv_heads, head_dim]; query is [query_heads, head_dim].
+[[nodiscard]] std::vector<float> gqa_attention(
+    std::span<const float> query,
+    std::span<const float> keys,
+    std::span<const float> values,
+    std::size_t query_heads,
+    std::size_t kv_heads,
+    std::size_t head_dim,
+    float scale = 0.0F);
+
 // CPU reference matrix-vector product for a rank-2 GGUF tensor.
 // GGUF dimensions are [input_width, output_width]; optional bias is output_width.
 [[nodiscard]] std::vector<float> gguf_matvec(

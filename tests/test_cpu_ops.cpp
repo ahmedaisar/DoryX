@@ -78,6 +78,36 @@ int main() {
         require(rejected, "Embedding lookup must reject token IDs outside vocabulary");
         std::filesystem::remove(embedding_path);
 
+        const std::array<float, 4> activation_input{-2.0F, -0.5F, 1.5F, 3.0F};
+        const auto activated = doryx::relu2(activation_input);
+        close(activated[0], 0.0F, 0.0F, "ReLU2 negative mismatch");
+        close(activated[1], 0.0F, 0.0F, "ReLU2 negative fractional mismatch");
+        close(activated[2], 2.25F, 0.0F, "ReLU2 positive mismatch");
+        close(activated[3], 9.0F, 0.0F, "ReLU2 large positive mismatch");
+
+        const std::array<float, 2> logits{1000.0F, 1001.0F};
+        const auto probabilities = doryx::softmax(logits);
+        close(probabilities[0], 0.26894143F, 1e-6F, "Softmax first probability mismatch");
+        close(probabilities[1], 0.7310586F, 1e-6F, "Softmax second probability mismatch");
+
+        const std::array<float, 2> rope_input{1.0F, 0.0F};
+        const auto rotated = doryx::apply_rope(rope_input, 1);
+        close(rotated[0], std::cos(1.0F), 1e-6F, "RoPE cosine mismatch");
+        close(rotated[1], std::sin(1.0F), 1e-6F, "RoPE sine mismatch");
+        const auto unrotated = doryx::apply_rope(rope_input, 0);
+        close(unrotated[0], 1.0F, 1e-6F, "RoPE position-zero identity mismatch");
+        close(unrotated[1], 0.0F, 1e-6F, "RoPE position-zero identity mismatch");
+
+        const std::array<float, 4> query{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 4> keys{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 4> values{10.0F, 0.0F, 0.0F, 20.0F};
+        const auto attended = doryx::gqa_attention(query, keys, values, 2, 1, 2, 1.0F);
+        require(attended.size() == 4, "GQA output width mismatch");
+        close(attended[0], 7.310586F, 1e-5F, "GQA first head first value mismatch");
+        close(attended[1], 5.378828F, 1e-5F, "GQA first head second value mismatch");
+        close(attended[2], 2.689414F, 1e-5F, "GQA second head first value mismatch");
+        close(attended[3], 14.621172F, 1e-5F, "GQA second head second value mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
@@ -103,7 +133,7 @@ int main() {
         close(result.back(), 490.5F, 1e-6F, "Matvec last output mismatch");
 
         std::filesystem::remove(path);
-        std::cout << "CPU reference RMSNorm and GGUF matvec tests passed.\n";
+        std::cout << "CPU reference transformer and GGUF operator tests passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
