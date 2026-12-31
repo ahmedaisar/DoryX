@@ -142,10 +142,15 @@ struct Dory2Metadata final {
     }
 
     if (metadata.conv_kernel < 2 ||
+        metadata.conv_kernel > 4096 ||
         metadata.inner_size == 0 ||
+        metadata.inner_size > 1048576 ||
         metadata.state_size == 0 ||
+        metadata.state_size > 1048576 ||
         metadata.timestep_rank == 0 ||
+        metadata.timestep_rank > 65536 ||
         metadata.group_count == 0 ||
+        metadata.group_count > 65536 ||
         metadata.timestep_rank % metadata.group_count != 0 ||
         metadata.inner_size % metadata.timestep_rank != 0 ||
         metadata.householder_count == 0 ||
