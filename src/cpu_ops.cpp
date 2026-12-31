@@ -201,6 +201,74 @@ std::vector<float> gqa_attention(
     return output;
 }
 
+CausalConv1DResult causal_conv1d(
+    const std::span<const float> input,
+    const std::span<const float> kernel,
+    const std::span<const float> history,
+    const std::size_t sequence,
+    const std::size_t channels,
+    const std::size_t kernel_size) {
+    if (sequence == 0 || channels == 0 || kernel_size == 0 ||
+        sequence > std::numeric_limits<std::size_t>::max() / channels ||
+        kernel_size > std::numeric_limits<std::size_t>::max() / channels) {
+        throw std::invalid_argument("Causal convolution dimensions must be positive and fit host limits");
+    }
+    const std::size_t input_size = sequence * channels;
+    const std::size_t kernel_elements = kernel_size * channels;
+    const std::size_t history_frames = kernel_size - 1;
+    if (history_frames > std::numeric_limits<std::size_t>::max() / channels ||
+        input.size() != input_size || kernel.size() != kernel_elements ||
+        history.size() != history_frames * channels) {
+        throw std::invalid_argument("Causal convolution tensor dimensions are inconsistent");
+    }
+    const auto require_finite = [](const std::span<const float> data, const char* label) {
+        for (const float item : data) {
+            if (!std::isfinite(item)) throw std::invalid_argument(std::string{"Causal convolution "} + label + " contains a non-finite value");
+        }
+    };
+    require_finite(input, "input");
+    require_finite(kernel, "kernel");
+    require_finite(history, "history");
+
+    std::vector<float> combined;
+    combined.reserve(history.size() + input.size());
+    combined.insert(combined.end(), history.begin(), history.end());
+    combined.insert(combined.end(), input.begin(), input.end());
+
+    CausalConv1DResult result;
+    result.output.resize(input_size);
+    for (std::size_t token = 0; token < sequence; ++token) {
+        for (std::size_t channel = 0; channel < channels; ++channel) {
+            float sum = 0.0F;
+            for (std::size_t tap = 0; tap < kernel_size; ++tap) {
+                sum += combined[(token + tap) * channels + channel] *
+                    kernel[channel * kernel_size + tap];
+            }
+            result.output[token * channels + channel] = sum;
+        }
+    }
+    const std::size_t new_history_size = history_frames * channels;
+    result.history.assign(combined.end() - static_cast<std::ptrdiff_t>(new_history_size), combined.end());
+    require_finite(result.output, "output");
+    return result;
+}
+
+std::vector<float> silu(const std::span<const float> input) {
+    if (input.empty()) throw std::invalid_argument("SiLU input must be non-empty");
+    std::vector<float> output(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i) {
+        const float x = input[i];
+        if (!std::isfinite(x)) throw std::invalid_argument("SiLU input contains a non-finite value");
+        if (x >= 0.0F) {
+            output[i] = x / (1.0F + std::exp(-x));
+        } else {
+            const float exponential = std::exp(x);
+            output[i] = x * exponential / (1.0F + exponential);
+        }
+    }
+    return output;
+}
+
 GatedDeltaNetResult gated_delta_net(
     const std::span<const float> query,
     const std::span<const float> key,
