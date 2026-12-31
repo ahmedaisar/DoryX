@@ -287,7 +287,7 @@ GatedDeltaNetResult gated_delta_net_multihead(
         }
         return a * b;
     };
-    if (value_heads % key_heads != 0) {
+    if (key_heads == 0 || value_heads == 0 || value_heads % key_heads != 0) {
         throw std::invalid_argument("Multi-head GDN requires value_heads divisible by key_heads");
     }
     const std::size_t qk_width = product(sequence, product(key_heads, key_dim));
