@@ -22,5 +22,5 @@ echo "Checkpoint SHA-256 verified."
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDORYX_BUILD_TESTS=ON
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
-./build/doryx-gguf-inspect --dory2 "$MODEL_PATH" | tee "$REPORT_PATH"
+./build/doryx-gguf-inspect --dory2 --decode-samples "$MODEL_PATH" | tee "$REPORT_PATH"
 echo "Inspection report written to $REPORT_PATH"
