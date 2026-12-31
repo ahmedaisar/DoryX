@@ -210,14 +210,14 @@ int main() {
         close(dory2_core.state[1], 1.5F, 1e-6F, "Dory2 GDP second state element mismatch");
         close(dory2_core.output[0], 2.0F, 1e-4F, "Dory2 GDP output normalization mismatch");
 
-        const std::array<float, 8> state_layout_conv{
+        const std::array<float, 6> state_layout_conv{
             0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
-        const std::array<float, 4> state_layout_z{0.0F, 0.0F, 0.0F, 0.0F};
+        const std::array<float, 2> state_layout_z{0.0F, 0.0F};
         const std::array<float, 1> state_layout_alpha{0.0F};
         const std::array<float, 1> state_layout_a{0.0F};
-        const std::array<float, 2> state_layout_beta{-100.0F, -100.0F};
+        const std::array<float, 1> state_layout_beta{-100.0F};
         const std::array<float, 4> state_layout_initial{1.0F, 2.0F, 3.0F, 4.0F};
-        const std::array<float, 4> state_layout_norm{1.0F, 1.0F, 1.0F, 1.0F};
+        const std::array<float, 2> state_layout_norm{1.0F, 1.0F};
         const auto state_layout_result = doryx::dory2_gdp_core(
             state_layout_conv, state_layout_z, state_layout_alpha, state_layout_a,
             state_layout_beta, state_layout_initial, state_layout_norm,
