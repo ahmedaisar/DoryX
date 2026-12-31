@@ -31,6 +31,17 @@ namespace doryx {
 // Element-wise squared ReLU activation used by Dory2 MLP blocks.
 [[nodiscard]] std::vector<float> relu2(std::span<const float> input);
 
+// Stable sigmoid and softplus activations.
+[[nodiscard]] std::vector<float> sigmoid(std::span<const float> input);
+[[nodiscard]] std::vector<float> softplus(std::span<const float> input);
+
+// L2-normalize row-major vectors independently, using sqrt(sum(x*x) + epsilon).
+[[nodiscard]] std::vector<float> l2_normalize_rows(
+    std::span<const float> input,
+    std::size_t rows,
+    std::size_t width,
+    float epsilon = 1e-6F);
+
 // Numerically stable softmax over one non-empty vector.
 [[nodiscard]] std::vector<float> softmax(std::span<const float> input);
 
