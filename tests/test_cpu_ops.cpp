@@ -164,6 +164,20 @@ int main() {
         close(multi.state[0], 2.0F, 1e-6F, "Multi-head GDN first state mismatch");
         close(multi.state[2], 3.0F, 1e-6F, "Multi-head GDN second state mismatch");
 
+        const std::array<float, 2> product_query{0.0F, 1.0F};
+        const std::array<float, 4> product_key{1.0F, 0.0F, 0.0F, 1.0F};
+        const std::array<float, 2> product_value{2.0F, 3.0F};
+        const std::array<float, 2> product_gate{0.0F, 0.0F};
+        const std::array<float, 2> product_beta{1.0F, 1.0F};
+        const std::array<float, 2> product_state{0.0F, 0.0F};
+        const auto product = doryx::gated_delta_product(
+            product_query, product_key, product_value, product_gate, product_beta,
+            product_state, 1, 2, 1, 1, 2, 1);
+        require(product.output.size() == 1, "GDP output must retain one result per token");
+        close(product.output[0], 2.12132034F, 1e-6F, "GDP final substep output mismatch");
+        close(product.state[0], 2.0F, 1e-6F, "GDP final state mismatch");
+        close(product.state[1], 3.0F, 1e-6F, "GDP final state mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
