@@ -1,0 +1,49 @@
+# Dory2 physical tensor inventory
+
+The inventory is derived from the reference loader at:
+
+- Repository: `shan18/llama.cpp`
+- Branch: `nemotron-academia`
+- Pinned commit: `98738892f86939ae07284cf42bee617f5e3fa748`
+- Loader: `src/models/dory2.cpp`
+- GGUF tensor names: `src/llama-arch.cpp`
+- HF-to-GGUF source mapping: `gguf-py/gguf/tensor_mapping.py`
+
+## Physical layer classes
+
+The converter writes one 52-character `dory2.layer_pattern`:
+
+- `M`: GDP / linear-attention physical block.
+- `*`: full-attention physical block.
+- `-`: MLP physical block.
+
+The loader uses physical indices in tensor names (`blk.0.*` through `blk.51.*`). Recurrent loops reuse the same physical weights; the GGUF must not duplicate weights for each virtual loop visit.
+
+## Required tensor groups
+
+- Global: token embedding, output norm, loop-conditioning up/down, entry gamma/beta, exit gate, state update, entry norm and state alpha.
+- Conditional global: loop input-mix weights/bias only when `dory2.loop_input_mixing=true`.
+- Every physical block: attention norm.
+- Every recurrent and output physical block: loop gamma/beta/gate; adapter gate/up/down when adapter rank is non-zero.
+- `M` blocks: separate attention Q/K/V/gate, SSM alpha/beta/A/DT bias, convolution, norm and output projection.
+- `*` blocks: separate attention Q/K/V and attention output projection.
+- `-` blocks: FFN up and down projections.
+- `output.weight` is optional; the reference loader ties it to token embeddings when absent.
+
+The manifest intentionally checks names only at this stage. It does not yet assert tensor dimensions, quantization types, byte ranges, or tensor-to-layer semantic equivalence. Those checks need a real reference GGUF and shape rules derived from the same loader.
+
+## Run the check
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+
+# Generic metadata and tensor dump
+./build/doryx-gguf-inspect /path/to/model.gguf
+
+# Validate Dory2 metadata and required physical tensor names
+./build/doryx-gguf-inspect --dory2 /path/to/model.gguf
+```
+
+The Dory2 mode exits non-zero if metadata is invalid or any required tensor name is absent. Missing optional tensors are reported but do not fail validation.
