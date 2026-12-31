@@ -152,6 +152,18 @@ struct GatedDeltaNetResult {
     std::size_t key_dim,
     std::size_t value_dim);
 
+// Load a depthwise causal-convolution kernel from a GGUF tensor laid out
+// as [kernel_size, channels], then execute it with explicit rolling history.
+[[nodiscard]] CausalConv1DResult gguf_causal_conv1d(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    std::string_view tensor_name,
+    std::span<const float> input,
+    std::span<const float> history,
+    std::size_t sequence,
+    std::size_t channels,
+    std::size_t kernel_size);
+
 // CPU reference matrix multiplication for GGUF weights. Input/output layouts
 // are [sequence, input_width] and [sequence, output_width].
 [[nodiscard]] std::vector<float> gguf_matmul(
