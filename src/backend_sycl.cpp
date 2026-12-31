@@ -8,6 +8,8 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <stdexcept>
+#include <string>
 #include <vector>
 #include <string>
 
@@ -226,7 +228,34 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     }
                 }
             }
-            detail = "SYCL Level Zero allocation and compute passed on " +
+            const std::array<float, 2> query{0.0F, 1.0F};
+            const std::array<float, 4> keys{1.0F, 0.0F, 0.0F, 1.0F};
+            const std::array<float, 2> values{2.0F, 3.0F};
+            const std::array<float, 2> gates{0.0F, 0.0F};
+            const std::array<float, 2> betas{1.0F, 1.0F};
+            const std::array<float, 2> initial_state{0.0F, 0.0F};
+            const auto cpu = gated_delta_product(
+                query, keys, values, gates, betas, initial_state, 1, 2, 1, 1, 2, 1);
+            const auto gpu = gated_delta_product_sycl(
+                query, keys, values, gates, betas, initial_state, 1, 2, 1, 1, 2, 1);
+            if (cpu.output.size() != gpu.output.size() ||
+                cpu.state.size() != gpu.state.size()) {
+                detail = "SYCL GDP smoke test returned incompatible output dimensions";
+                return false;
+            }
+            for (std::size_t i = 0; i < cpu.output.size(); ++i) {
+                if (std::abs(cpu.output[i] - gpu.output[i]) > 1e-5F) {
+                    detail = "SYCL GDP output differs from the CPU reference";
+                    return false;
+                }
+            }
+            for (std::size_t i = 0; i < cpu.state.size(); ++i) {
+                if (std::abs(cpu.state[i] - gpu.state[i]) > 1e-5F) {
+                    detail = "SYCL GDP recurrent state differs from the CPU reference";
+                    return false;
+                }
+            }
+            detail = "SYCL Level Zero allocation, compute and GDP parity passed on " +
                 device.get_info<sycl::info::device::name>() + " (driver " +
                 device.get_info<sycl::info::device::driver_version>() + ")";
             return true;
