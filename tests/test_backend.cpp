@@ -362,8 +362,8 @@ int main() {
     for (std::size_t i = 2; i < q4_row.size(); ++i) q4_row[i] = std::byte{0x98};
     const auto q4_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", q4_row);
     assert(q4_values.size() == 32);
-    assert(q4_values[0] == 0.0F && q4_values[1] == 1.0F);
-    assert(q4_values[16] == 1.0F && q4_values[17] == 0.0F);
+    assert(q4_values[0] == 0.0F && q4_values[1] == 0.0F);
+    assert(q4_values[16] == 1.0F && q4_values[17] == 1.0F);
 
     decode_file.tensors.front().tensor_type = 8; // Q8_0
     std::vector<std::byte> q8_row(34, std::byte{0});
