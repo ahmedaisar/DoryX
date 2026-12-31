@@ -54,12 +54,17 @@ struct Dory2Metadata final {
 
 [[nodiscard]] inline Dory2MetadataError validate_dory2_metadata(
     const Dory2Metadata& metadata) noexcept {
+    constexpr auto max_physical_layers = Dory2ModelConfig::unique_layer_count;
+    if (metadata.input_layer_count > max_physical_layers ||
+        metadata.recurrent_layer_count > max_physical_layers ||
+        metadata.output_layer_count > max_physical_layers) {
+        return Dory2MetadataError::invalid_layer_counts;
+    }
+
     const auto physical_layers = metadata.input_layer_count +
                                  metadata.recurrent_layer_count +
                                  metadata.output_layer_count;
-    if (physical_layers != Dory2ModelConfig::unique_layer_count ||
-        metadata.input_layer_count + metadata.recurrent_layer_count +
-                metadata.output_layer_count != Dory2ModelConfig::unique_layer_count) {
+    if (physical_layers != max_physical_layers) {
         return Dory2MetadataError::invalid_layer_counts;
     }
 
