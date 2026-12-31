@@ -76,6 +76,21 @@ struct GatedDeltaNetResult {
     std::vector<float> state;  // [key_dim, value_dim]
 };
 
+// Multi-head GDN wrapper. Query/key heads are broadcast by modulo mapping
+// across value heads, matching the pinned ggml operator's head indexing.
+[[nodiscard]] GatedDeltaNetResult gated_delta_net_multihead(
+    std::span<const float> query,
+    std::span<const float> key,
+    std::span<const float> value,
+    std::span<const float> gate,
+    std::span<const float> beta,
+    std::span<const float> initial_state,
+    std::size_t sequence,
+    std::size_t key_heads,
+    std::size_t value_heads,
+    std::size_t key_dim,
+    std::size_t value_dim);
+
 // Single-head rectangular Gated Delta Net reference recurrence. Gates are
 // either scalar per token [sequence] or per-key-dimension [sequence, key_dim].
 // State is row-major [key_dim, value_dim]. Outputs use post-update state.
