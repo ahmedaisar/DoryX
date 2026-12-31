@@ -174,7 +174,7 @@ std::vector<BackendInfo> discover_backends() {
         device.get_info<sycl::info::device::name>(),
         device.get_info<sycl::info::device::vendor>(),
         device.get_info<sycl::info::device::driver_version>(),
-        "Device discovered; run --gpu-smoke to verify allocation, compute and GDP parity"
+        "Device discovered; run --gpu-smoke to verify GDP and quantized matmul parity"
     });
     return result;
 }
