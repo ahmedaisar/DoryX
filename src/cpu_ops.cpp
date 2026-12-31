@@ -349,6 +349,58 @@ GatedDeltaNetResult gated_delta_net_multihead(
     return result;
 }
 
+GatedDeltaNetResult gated_delta_product(
+    const std::span<const float> query,
+    const std::span<const float> key,
+    const std::span<const float> value,
+    const std::span<const float> gate,
+    const std::span<const float> beta,
+    const std::span<const float> initial_state,
+    const std::size_t tokens,
+    const std::size_t substeps,
+    const std::size_t key_heads,
+    const std::size_t value_heads,
+    const std::size_t key_dim,
+    const std::size_t value_dim) {
+    if (tokens == 0 || substeps == 0 ||
+        tokens > std::numeric_limits<std::size_t>::max() / substeps) {
+        throw std::invalid_argument("GDP token and substep dimensions must be positive and fit host limits");
+    }
+    const std::size_t sequence = tokens * substeps;
+    if (key_heads == 0 || key_dim == 0 ||
+        key_heads > std::numeric_limits<std::size_t>::max() / key_dim ||
+        tokens > std::numeric_limits<std::size_t>::max() / (key_heads * key_dim)) {
+        throw std::invalid_argument("GDP query dimensions exceed host limits");
+    }
+    const std::size_t query_width = tokens * key_heads * key_dim;
+    if (query.size() != query_width) {
+        throw std::invalid_argument("GDP query tensor dimensions are inconsistent");
+    }
+    std::vector<float> expanded_query(sequence * key_heads * key_dim);
+    const std::size_t row_width = key_heads * key_dim;
+    for (std::size_t token = 0; token < tokens; ++token) {
+        for (std::size_t step = 0; step < substeps; ++step) {
+            std::copy_n(query.begin() + static_cast<std::ptrdiff_t>(token * row_width),
+                row_width, expanded_query.begin() +
+                static_cast<std::ptrdiff_t>((token * substeps + step) * row_width));
+        }
+    }
+    const auto all_steps = gated_delta_net_multihead(
+        expanded_query, key, value, gate, beta, initial_state,
+        sequence, key_heads, value_heads, key_dim, value_dim);
+    const std::size_t output_width = value_heads * value_dim;
+    GatedDeltaNetResult result;
+    result.output.resize(tokens * output_width);
+    for (std::size_t token = 0; token < tokens; ++token) {
+        const std::size_t source = (token * substeps + substeps - 1) * output_width;
+        std::copy_n(all_steps.output.begin() + static_cast<std::ptrdiff_t>(source),
+            output_width, result.output.begin() +
+            static_cast<std::ptrdiff_t>(token * output_width));
+    }
+    result.state = all_steps.state;
+    return result;
+}
+
 GatedDeltaNetResult gated_delta_net(
     const std::span<const float> query,
     const std::span<const float> key,
