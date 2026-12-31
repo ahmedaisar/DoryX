@@ -387,7 +387,7 @@ int main() {
     q4k_row[4] = std::byte{1}; // first 6-bit scale = 1
     q4k_row[16] = std::byte{0x21};
     const auto q4k_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", q4k_row);
-    assert(q4k_values[0] == 1.0F && q4k_values[1] == 2.0F);
+    assert(q4k_values[0] == 1.0F && q4k_values[32] == 2.0F);
 
     decode_file.tensors.front().tensor_type = 13; // Q5_K
     std::vector<std::byte> q5k_row(176, std::byte{0});
@@ -395,7 +395,7 @@ int main() {
     q5k_row[4] = std::byte{1};
     q5k_row[48] = std::byte{0x21};
     const auto q5k_values = doryx::dequantize_gguf_tensor_row(decode_file, "decode.weight", q5k_row);
-    assert(q5k_values[0] == 1.0F && q5k_values[1] == 2.0F);
+    assert(q5k_values[0] == 1.0F && q5k_values[32] == 2.0F);
 
     decode_file.tensors.front().tensor_type = 14; // Q6_K
     std::vector<std::byte> q6k_row(210, std::byte{0});
