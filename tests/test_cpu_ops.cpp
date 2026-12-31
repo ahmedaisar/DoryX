@@ -1,4 +1,5 @@
 #include "doryx/cpu_ops.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
 
 #include <array>
 #include <bit>
