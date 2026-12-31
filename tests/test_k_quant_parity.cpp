@@ -122,6 +122,11 @@ void compare(std::uint32_t type, std::size_t block_bytes,
         encoded[2] = std::byte{0x00}; encoded[3] = std::byte{0x3c};
         encoded[block_bytes] = std::byte{0x00}; encoded[block_bytes + 1] = std::byte{0x3c};
         encoded[block_bytes + 2] = std::byte{0x00}; encoded[block_bytes + 3] = std::byte{0x3c};
+        if (type == 14) {
+            encoded[208] = std::byte{0x00}; encoded[209] = std::byte{0x3c};
+            encoded[block_bytes + 208] = std::byte{0x00};
+            encoded[block_bytes + 209] = std::byte{0x3c};
+        }
         doryx::GgufFile file;
         file.tensors.push_back({ "weight", {512}, type, 0 });
         const auto actual = doryx::dequantize_gguf_tensor_row(file, "weight", encoded);
