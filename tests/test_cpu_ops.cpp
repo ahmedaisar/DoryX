@@ -151,6 +151,19 @@ int main() {
         close(silu_output[1], 0.0F, 0.0F, "SiLU zero mismatch");
         close(silu_output[2], 0.7310586F, 1e-6F, "SiLU positive value mismatch");
 
+        const std::array<float, 2> multi_qk{1.0F, 0.0F};
+        const std::array<float, 2> multi_value{2.0F, 3.0F};
+        const std::array<float, 2> multi_gate{0.0F, 0.0F};
+        const std::array<float, 2> multi_beta{1.0F, 1.0F};
+        const std::array<float, 4> multi_state{0.0F, 0.0F, 0.0F, 0.0F};
+        const auto multi = doryx::gated_delta_net_multihead(
+            multi_qk, multi_qk, multi_value, multi_gate, multi_beta,
+            multi_state, 1, 1, 2, 2, 1);
+        close(multi.output[0], 1.41421356F, 1e-6F, "Multi-head GDN first head mismatch");
+        close(multi.output[1], 2.12132034F, 1e-6F, "Multi-head GDN second head mismatch");
+        close(multi.state[0], 2.0F, 1e-6F, "Multi-head GDN first state mismatch");
+        close(multi.state[2], 3.0F, 1e-6F, "Multi-head GDN second state mismatch");
+
         const auto path = std::filesystem::temp_directory_path() / "doryx-cpu-ops-test.gguf";
         {
             std::ofstream output(path, std::ios::binary | std::ios::trunc);
