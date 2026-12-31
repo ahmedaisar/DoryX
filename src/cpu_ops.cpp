@@ -669,6 +669,71 @@ GatedDeltaNetResult gated_delta_net(
     return result;
 }
 
+std::vector<float> gguf_matmul(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    const std::string_view tensor_name,
+    const std::span<const float> input,
+    const std::size_t sequence,
+    const std::span<const float> bias) {
+    const auto found = std::find_if(file.tensors.begin(), file.tensors.end(),
+        [tensor_name](const auto& tensor) { return tensor.name == tensor_name; });
+    if (found == file.tensors.end()) {
+        throw std::invalid_argument("GGUF tensor not found: " + std::string{tensor_name});
+    }
+    const auto& tensor = *found;
+    if (tensor.dimensions.size() != 2 || tensor.dimensions[0] == 0 || tensor.dimensions[1] == 0) {
+        throw std::invalid_argument("GGUF matmul requires a non-empty rank-2 tensor: " + tensor.name);
+    }
+    if (tensor.dimensions[0] > std::numeric_limits<std::size_t>::max() ||
+        tensor.dimensions[1] > std::numeric_limits<std::size_t>::max()) {
+        throw std::overflow_error("GGUF matmul dimensions exceed host limits: " + tensor.name);
+    }
+    const std::size_t input_width = static_cast<std::size_t>(tensor.dimensions[0]);
+    const std::size_t output_width = static_cast<std::size_t>(tensor.dimensions[1]);
+    if (sequence == 0 || sequence > std::numeric_limits<std::size_t>::max() / input_width ||
+        input.size() != sequence * input_width ||
+        (!bias.empty() && bias.size() != output_width) ||
+        sequence > std::numeric_limits<std::size_t>::max() / output_width) {
+        throw std::invalid_argument("GGUF matmul input, bias or sequence dimensions are inconsistent");
+    }
+    for (const float value : input) {
+        if (!std::isfinite(value)) throw std::invalid_argument("GGUF matmul input contains a non-finite value");
+    }
+    for (const float value : bias) {
+        if (!std::isfinite(value)) throw std::invalid_argument("GGUF matmul bias contains a non-finite value");
+    }
+
+    std::vector<float> output(sequence * output_width);
+    constexpr std::uint64_t batch_capacity = 32;
+    for (std::uint64_t first_row = 0; first_row < output_width;) {
+        const auto batch_rows = std::min(batch_capacity, output_width - first_row);
+        const auto encoded_rows = read_gguf_tensor_rows(
+            path, file, tensor_name, first_row, batch_rows);
+        const auto row_bytes = encoded_rows.size() / static_cast<std::size_t>(batch_rows);
+        for (std::uint64_t local_row = 0; local_row < batch_rows; ++local_row) {
+            const auto begin = encoded_rows.begin() +
+                static_cast<std::ptrdiff_t>(local_row * row_bytes);
+            const std::vector<std::byte> encoded(begin, begin + static_cast<std::ptrdiff_t>(row_bytes));
+            const auto weights = dequantize_gguf_tensor_row(file, tensor_name, encoded);
+            const std::size_t output_row = static_cast<std::size_t>(first_row + local_row);
+            for (std::size_t token = 0; token < sequence; ++token) {
+                double sum = bias.empty() ? 0.0 : static_cast<double>(bias[output_row]);
+                const std::size_t input_offset = token * input_width;
+                for (std::size_t column = 0; column < input_width; ++column) {
+                    sum += static_cast<double>(weights[column]) * input[input_offset + column];
+                }
+                output[token * output_width + output_row] = static_cast<float>(sum);
+                if (!std::isfinite(output[token * output_width + output_row])) {
+                    throw std::overflow_error("GGUF matmul produced a non-finite output: " + tensor.name);
+                }
+            }
+        }
+        first_row += batch_rows;
+    }
+    return output;
+}
+
 std::vector<float> gguf_matvec(
     const std::filesystem::path& path,
     const GgufFile& file,
