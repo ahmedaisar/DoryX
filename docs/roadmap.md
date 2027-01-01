@@ -19,7 +19,7 @@
 - [x] Add Intel GPU discovery and an explicit allocation/compute smoke test.
 - [ ] Run the smoke test on the target Meteor Lake Xe-LPG device.
 - [x] Implement SYCL F32/F16/BF16/Q4_K/Q6_K matrix multiplication (hardware parity validation pending).
-- [ ] Implement full-attention kernels.
+- [ ] Implement full-attention kernels.\n- [x] Add correctness-first SYCL GQA attention for causal prefill and cached decode (GPU parity smoke pending hardware).
 - [ ] Enforce GPU-only execution for supported inference operations; never silently fall back to CPU.
 
 ## M3 — Dory2 execution
