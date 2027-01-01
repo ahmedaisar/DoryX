@@ -57,7 +57,7 @@ does not require oneAPI or an Intel GPU.
 - GGUF parsing, storage validation, tensor row reads and supported quantized decoders.
 - Dory2 checkpoint inventory/shape validation and sampled real-checkpoint decoding.
 - CPU reference tensor operations, transformer primitives and Dory2 GDP core.
-- Optional Intel SYCL Level Zero GDP recurrence and F32/F16/BF16/Q4_K/Q6_K matrix-multiplication kernels with CPU-parity smoke tests (hardware validation still pending).
+- Optional Intel SYCL Level Zero GDP recurrence, F32/F16/BF16/Q4_K/Q6_K matrix multiplication, and grouped-query attention with CPU-parity smoke tests (hardware validation still pending).
 - No complete Dory2 model forward pass, tokenizer/sampler, SYCL inference kernels,
   or end-to-end GPU token generation yet.
 
