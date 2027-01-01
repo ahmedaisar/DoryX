@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <limits>\n#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
