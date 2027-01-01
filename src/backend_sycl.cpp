@@ -1,5 +1,7 @@
 #include "doryx/backend.hpp"
 #include "doryx/cpu_ops.hpp"
+#include "doryx/gguf_storage.hpp"
+#include "doryx/gguf_tensor_reader.hpp"
 
 #include <sycl/sycl.hpp>
 #include <sycl/ext/oneapi/backend/level_zero.hpp>
@@ -7,12 +9,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <string>
 
 namespace doryx {
 namespace {
@@ -34,13 +40,136 @@ std::vector<sycl::device> intel_level_zero_devices() {
     return result;
 }
 
+inline std::uint16_t device_load_u16(const std::uint8_t* p) {
+    return static_cast<std::uint16_t>(p[0]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8U);
+}
+
+inline std::uint32_t device_load_u32(const std::uint8_t* p) {
+    return static_cast<std::uint32_t>(p[0]) |
+        (static_cast<std::uint32_t>(p[1]) << 8U) |
+        (static_cast<std::uint32_t>(p[2]) << 16U) |
+        (static_cast<std::uint32_t>(p[3]) << 24U);
+}
+
+inline float device_half_to_float(const std::uint16_t half) {
+    const std::uint32_t sign = static_cast<std::uint32_t>(half & 0x8000U) << 16U;
+    std::uint32_t exponent = (half >> 10U) & 0x1fU;
+    std::uint32_t mantissa = half & 0x03ffU;
+    std::uint32_t bits = 0;
+    if (exponent == 0) {
+        if (mantissa == 0) {
+            bits = sign;
+        } else {
+            int shift = 0;
+            while ((mantissa & 0x0400U) == 0) { mantissa <<= 1U; ++shift; }
+            mantissa &= 0x03ffU;
+            const auto exp32 = static_cast<std::uint32_t>(127 - 15 - shift + 1);
+            bits = sign | (exp32 << 23U) | (mantissa << 13U);
+        }
+    } else if (exponent == 0x1fU) {
+        bits = sign | 0x7f800000U | (mantissa << 13U);
+    } else {
+        exponent += 127U - 15U;
+        bits = sign | (exponent << 23U) | (mantissa << 13U);
+    }
+    return sycl::bit_cast<float>(bits);
+}
+
+inline void device_get_scale_min_k4(
+    const int index, const std::uint8_t* scales, std::uint8_t& scale, std::uint8_t& minimum) {
+    if (index < 4) {
+        scale = scales[index] & 63U;
+        minimum = scales[index + 4] & 63U;
+    } else {
+        scale = (scales[index + 4] & 0x0fU) | ((scales[index - 4] >> 6U) << 4U);
+        minimum = (scales[index + 4] >> 4U) | ((scales[index] >> 6U) << 4U);
+    }
+}
+
+inline float decode_device_weight(
+    const std::uint8_t* row, const std::size_t column, const std::uint32_t type) {
+    if (type == 0) {
+        return sycl::bit_cast<float>(device_load_u32(row + column * 4));
+    }
+    if (type == 1) {
+        return device_half_to_float(device_load_u16(row + column * 2));
+    }
+    if (type == 30) {
+        const std::uint32_t bits = static_cast<std::uint32_t>(device_load_u16(row + column * 2)) << 16U;
+        return sycl::bit_cast<float>(bits);
+    }
+    if (type == 12) {
+        const std::uint8_t* block = row + (column / 256) * 144;
+        const float d = device_half_to_float(device_load_u16(block));
+        const float dmin = device_half_to_float(device_load_u16(block + 2));
+        const std::uint8_t* scales = block + 4;
+        const std::uint8_t* quants = block + 16;
+        const std::size_t within = column % 256;
+        const int scale_index = static_cast<int>((within / 64) * 2 + ((within % 64) >= 32 ? 1 : 0));
+        std::uint8_t scale{}, minimum{};
+        device_get_scale_min_k4(scale_index, scales, scale, minimum);
+        const std::uint8_t packed = quants[(within / 64) * 32 + (within % 32)];
+        const std::uint8_t quant = (within % 64) < 32 ? (packed & 0x0fU) : (packed >> 4U);
+        return d * static_cast<float>(scale) * static_cast<float>(quant) -
+            dmin * static_cast<float>(minimum);
+    }
+    if (type == 14) {
+        const std::uint8_t* block = row + (column / 256) * 210;
+        const std::size_t within = column % 256;
+        const std::size_t half_block = within / 128;
+        const std::size_t local = within % 128;
+        const std::size_t group = local / 32;
+        const std::size_t lane = local % 32;
+        const std::uint8_t* low = block + half_block * 64;
+        const std::uint8_t* high = block + 128 + half_block * 32;
+        const auto* scales = reinterpret_cast<const std::int8_t*>(block + 192 + half_block * 8);
+        const std::uint8_t packed_low = (group == 1 || group == 3) ? low[lane + 32] : low[lane];
+        const std::uint8_t packed_high = high[lane];
+        int quant = 0;
+        if (group == 0) quant = (packed_low & 0x0fU) | ((packed_high & 0x03U) << 4U);
+        else if (group == 1) quant = (packed_low & 0x0fU) | (((packed_high >> 2U) & 0x03U) << 4U);
+        else if (group == 2) quant = (packed_low >> 4U) | (((packed_high >> 4U) & 0x03U) << 4U);
+        else quant = (packed_low >> 4U) | (((packed_high >> 6U) & 0x03U) << 4U);
+        const int scale_index = static_cast<int>((lane / 16) + group * 2);
+        const float d = device_half_to_float(device_load_u16(block + 208));
+        return d * static_cast<float>(scales[scale_index]) * static_cast<float>(quant - 32);
+    }
+    return 0.0F;
+}
+
+struct SharedUsmArena {
+    sycl::queue& queue;
+    std::vector<void*> pointers;
+    explicit SharedUsmArena(sycl::queue& value) : queue(value) {}
+    template <typename T>
+    T* allocate(const std::size_t count) {
+        T* pointer = sycl::malloc_shared<T>(count, queue);
+        if (pointer == nullptr) throw std::bad_alloc{};
+        pointers.push_back(static_cast<void*>(pointer));
+        return pointer;
+    }
+    ~SharedUsmArena() {
+        for (void* pointer : pointers) sycl::free(pointer, queue);
+    }
+};
+
 } // namespace
 
 std::vector<BackendInfo> discover_backends() {
     std::vector<BackendInfo> result{
         {BackendKind::cpu_reference, true, "CPU reference", "host", "", "Correctness/reference operators only"}
     };
-    const auto devices = intel_level_zero_devices();
+    std::vector<sycl::device> devices;
+    try {
+        devices = intel_level_zero_devices();
+    } catch (const sycl::exception& error) {
+        result.push_back({
+            BackendKind::sycl_level_zero, false, "Intel GPU (SYCL Level Zero)",
+            "Intel", "", std::string{"SYCL discovery failed: "} + error.what()
+        });
+        return result;
+    }
     if (devices.empty()) {
         result.push_back({
             BackendKind::sycl_level_zero, false, "Intel GPU (SYCL Level Zero)",
@@ -55,7 +184,7 @@ std::vector<BackendInfo> discover_backends() {
         device.get_info<sycl::info::device::name>(),
         device.get_info<sycl::info::device::vendor>(),
         device.get_info<sycl::info::device::driver_version>(),
-        "Device discovered; run --gpu-smoke to verify allocation, compute and GDP parity"
+        "Device discovered; run --gpu-smoke to verify GDP and quantized matmul parity"
     });
     return result;
 }
@@ -201,8 +330,106 @@ GatedDeltaNetResult gated_delta_product_sycl(
     return result;
 }
 
-bool sycl_level_zero_smoke_test(std::string& detail) {
+std::vector<float> gguf_matmul_sycl(
+    const std::filesystem::path& path,
+    const GgufFile& file,
+    const std::string_view tensor_name,
+    const std::span<const float> input,
+    const std::size_t sequence,
+    const std::span<const float> bias) {
+    const auto found = std::find_if(file.tensors.begin(), file.tensors.end(),
+        [tensor_name](const auto& tensor) { return tensor.name == tensor_name; });
+    if (found == file.tensors.end()) {
+        throw std::invalid_argument("SYCL GGUF matmul tensor not found: " + std::string{tensor_name});
+    }
+    const auto& tensor = *found;
+    if (tensor.dimensions.size() != 2 || tensor.dimensions[0] == 0 || tensor.dimensions[1] == 0 ||
+        tensor.dimensions[0] > std::numeric_limits<std::size_t>::max() ||
+        tensor.dimensions[1] > std::numeric_limits<std::size_t>::max()) {
+        throw std::invalid_argument("SYCL GGUF matmul requires a valid rank-2 tensor");
+    }
+    const std::size_t input_width = static_cast<std::size_t>(tensor.dimensions[0]);
+    const std::size_t output_width = static_cast<std::size_t>(tensor.dimensions[1]);
+    const std::uint32_t type = tensor.tensor_type;
+    if (type != 0 && type != 1 && type != 30 && type != 12 && type != 14) {
+        throw std::invalid_argument("SYCL GGUF matmul does not support GGML type " + std::to_string(type));
+    }
+    if ((type == 12 || type == 14) && input_width % 256 != 0) {
+        throw std::invalid_argument("SYCL K-quant matmul input width must be divisible by 256");
+    }
+    if (sequence == 0 ||
+        sequence > std::numeric_limits<std::size_t>::max() / input_width ||
+        sequence > std::numeric_limits<std::size_t>::max() / output_width ||
+        input.size() != sequence * input_width ||
+        (!bias.empty() && bias.size() != output_width)) {
+        throw std::invalid_argument("SYCL GGUF matmul input or bias dimensions are inconsistent");
+    }
+    for (const float item : input) {
+        if (!std::isfinite(item)) throw std::invalid_argument("SYCL GGUF matmul input contains a non-finite value");
+    }
+    for (const float item : bias) {
+        if (!std::isfinite(item)) throw std::invalid_argument("SYCL GGUF matmul bias contains a non-finite value");
+    }
+
+    const std::uint64_t row_bytes_u64 = ggml_row_size(type, input_width);
+    if (row_bytes_u64 > std::numeric_limits<std::size_t>::max() ||
+        output_width > std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(row_bytes_u64)) {
+        throw std::overflow_error("SYCL GGUF matmul encoded weight size exceeds host limits");
+    }
+    const std::size_t row_bytes = static_cast<std::size_t>(row_bytes_u64);
+    const auto encoded = read_gguf_tensor_rows(path, file, tensor_name, 0, output_width);
+    const std::size_t expected_bytes = output_width * row_bytes;
+    if (encoded.size() != expected_bytes) {
+        throw std::runtime_error("SYCL GGUF matmul encoded tensor byte count mismatch");
+    }
+
     const auto devices = intel_level_zero_devices();
+    if (devices.empty()) {
+        throw std::runtime_error("SYCL GGUF matmul requires an Intel Level Zero GPU; CPU fallback is disabled");
+    }
+    sycl::queue queue{devices.front()};
+    SharedUsmArena allocations{queue};
+    auto* weights_device = allocations.allocate<std::uint8_t>(encoded.size());
+    auto* input_device = allocations.allocate<float>(input.size());
+    auto* bias_device = allocations.allocate<float>(output_width);
+    auto* output_device = allocations.allocate<float>(sequence * output_width);
+    std::copy(reinterpret_cast<const std::uint8_t*>(encoded.data()),
+        reinterpret_cast<const std::uint8_t*>(encoded.data()) + encoded.size(), weights_device);
+    std::copy(input.begin(), input.end(), input_device);
+    for (std::size_t row = 0; row < output_width; ++row) {
+        bias_device[row] = bias.empty() ? 0.0F : bias[row];
+    }
+
+    const std::size_t output_count = sequence * output_width;
+    queue.parallel_for(sycl::range<1>{output_count}, [=](sycl::id<1> index) {
+        const std::size_t token = index[0] / output_width;
+        const std::size_t output_row = index[0] % output_width;
+        const std::uint8_t* weight_row = weights_device + output_row * row_bytes;
+        float sum = bias_device[output_row];
+        const std::size_t input_offset = token * input_width;
+        for (std::size_t column = 0; column < input_width; ++column) {
+            sum += decode_device_weight(weight_row, column, type) *
+                input_device[input_offset + column];
+        }
+        output_device[index[0]] = sum;
+    });
+    queue.wait_and_throw();
+
+    std::vector<float> output(output_device, output_device + output_count);
+    for (const float item : output) {
+        if (!std::isfinite(item)) throw std::overflow_error("SYCL GGUF matmul produced a non-finite output");
+    }
+    return output;
+}
+
+bool sycl_level_zero_smoke_test(std::string& detail) {
+    std::vector<sycl::device> devices;
+    try {
+        devices = intel_level_zero_devices();
+    } catch (const sycl::exception& error) {
+        detail = std::string{"SYCL device discovery failed: "} + error.what();
+        return false;
+    }
     if (devices.empty()) {
         detail = "No Intel GPU available through SYCL Level Zero; CPU fallback is disabled";
         return false;
@@ -221,7 +448,7 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                 });
                 queue.wait_and_throw();
 
-                auto values = buffer.get_host_access<sycl::access::mode::read>();
+                sycl::host_accessor<int, 1, sycl::access::mode::read> values{buffer};
                 for (std::size_t i = 0; i < 4; ++i) {
                     if (values[i] != static_cast<int>(i + 1)) {
                         detail = "Intel Level Zero compute smoke test returned an incorrect result";
@@ -256,7 +483,71 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     return false;
                 }
             }
-            detail = "SYCL Level Zero allocation, compute and GDP parity passed on " +
+            const auto check_matmul = [&](const std::string& name,
+                const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
+                const std::vector<std::byte>& encoded, const std::vector<float>& input,
+                const std::vector<float>& bias, const std::vector<float>& expected) {
+                const auto path = std::filesystem::temp_directory_path() / name;
+                {
+                    std::ofstream file_stream(path, std::ios::binary | std::ios::trunc);
+                    file_stream.write(reinterpret_cast<const char*>(encoded.data()),
+                        static_cast<std::streamsize>(encoded.size()));
+                    if (!file_stream.good()) throw std::runtime_error("Unable to create SYCL matmul fixture");
+                }
+                GgufFile fixture;
+                fixture.data_offset = 0;
+                GgufTensorInfo tensor;
+                tensor.name = "weight";
+                tensor.dimensions = dimensions;
+                tensor.tensor_type = type;
+                tensor.offset = 0;
+                fixture.tensors.push_back(tensor);
+                const auto reference = gguf_matmul(path, fixture, "weight", input, 1, bias);
+                const auto accelerated = gguf_matmul_sycl(path, fixture, "weight", input, 1, bias);
+                std::filesystem::remove(path);
+                if (reference.size() != expected.size() || accelerated.size() != expected.size()) return false;
+                for (std::size_t i = 0; i < expected.size(); ++i) {
+                    if (std::abs(reference[i] - expected[i]) > 1e-4F ||
+                        std::abs(accelerated[i] - reference[i]) > 1e-3F) return false;
+                }
+                return true;
+            };
+
+            const std::array<float, 4> f32_weights{1.0F, 2.0F, 3.0F, 4.0F};
+            std::vector<std::byte> f32_encoded(sizeof(f32_weights));
+            std::memcpy(f32_encoded.data(), f32_weights.data(), sizeof(f32_weights));
+            if (!check_matmul("doryx-sycl-f32-smoke.bin", 0, {2, 2}, f32_encoded,
+                {1.0F, 2.0F}, {0.5F, -0.5F}, {5.5F, 10.5F})) {
+                detail = "SYCL F32 matmul differs from the CPU reference";
+                return false;
+            }
+
+            std::vector<std::byte> q4k_encoded(144, std::byte{0x88});
+            q4k_encoded[0] = std::byte{0x00};
+            q4k_encoded[1] = std::byte{0x3c};
+            q4k_encoded[2] = std::byte{0x00};
+            q4k_encoded[3] = std::byte{0x00};
+            for (std::size_t i = 4; i < 16; ++i) q4k_encoded[i] = std::byte{1};
+            const std::vector<float> ones(256, 1.0F);
+            if (!check_matmul("doryx-sycl-q4k-smoke.bin", 12, {256, 1}, q4k_encoded,
+                ones, {}, {2048.0F})) {
+                detail = "SYCL Q4_K matmul differs from the CPU reference";
+                return false;
+            }
+
+            std::vector<std::byte> q6k_encoded(210, std::byte{0});
+            for (std::size_t i = 0; i < 128; ++i) q6k_encoded[i] = std::byte{0x11};
+            for (std::size_t i = 128; i < 192; ++i) q6k_encoded[i] = std::byte{0xaa};
+            for (std::size_t i = 192; i < 208; ++i) q6k_encoded[i] = std::byte{1};
+            q6k_encoded[208] = std::byte{0x00};
+            q6k_encoded[209] = std::byte{0x3c};
+            if (!check_matmul("doryx-sycl-q6k-smoke.bin", 14, {256, 1}, q6k_encoded,
+                ones, {}, {256.0F})) {
+                detail = "SYCL Q6_K matmul differs from the CPU reference";
+                return false;
+            }
+
+            detail = "SYCL Level Zero GDP and F32/Q4_K/Q6_K matmul parity passed on " +
                 device.get_info<sycl::info::device::name>() + " (driver " +
                 device.get_info<sycl::info::device::driver_version>() + ")";
             return true;
