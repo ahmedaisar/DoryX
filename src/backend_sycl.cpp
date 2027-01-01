@@ -483,6 +483,23 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     return false;
                 }
             }
+            {
+                const std::array<float, 4> q{1.0F, 0.0F, 0.0F, 1.0F};
+                const std::array<float, 8> k{1.0F, 0.0F, 0.0F, 1.0F, -1.0F, 0.0F, 0.0F, -1.0F};
+                const std::array<float, 8> v{2.0F, 4.0F, 3.0F, 5.0F, 6.0F, 8.0F, 7.0F, 9.0F};
+                const auto reference = gqa_attention(q, k, v, 2, 1, 2);
+                const auto accelerated = gqa_attention_sycl(q, k, v, 1, 2, 2, 1, 2, 1, false);
+                if (reference.size() != accelerated.size()) {
+                    detail = "SYCL GQA attention returned incompatible dimensions";
+                    return false;
+                }
+                for (std::size_t i = 0; i < reference.size(); ++i) {
+                    if (std::abs(reference[i] - accelerated[i]) > 1e-4F) {
+                        detail = "SYCL GQA attention differs from CPU reference";
+                        return false;
+                    }
+                }
+            }
             const auto check_matmul = [&](const std::string& name,
                 const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
                 const std::vector<std::byte>& encoded, const std::vector<float>& input,
