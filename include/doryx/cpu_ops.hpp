@@ -157,6 +157,23 @@ struct GatedDeltaNetResult {
 #endif
 
 #ifdef DORYX_ENABLE_SYCL
+// Explicit Intel Level Zero grouped-query attention. Supports causal prefill and
+// cached decode/chunked prefill through query_position_offset; never falls back to CPU.
+[[nodiscard]] std::vector<float> gqa_attention_sycl(
+    std::span<const float> query,
+    std::span<const float> keys,
+    std::span<const float> values,
+    std::size_t query_tokens,
+    std::size_t kv_tokens,
+    std::size_t query_heads,
+    std::size_t kv_heads,
+    std::size_t head_dim,
+    std::size_t query_position_offset,
+    bool causal,
+    float scale = 0.0F);
+#endif
+
+#ifdef DORYX_ENABLE_SYCL
 // Explicit Level Zero GGUF matrix multiplication. Supports F32, F16, BF16,
 // Q4_K and Q6_K weight rows; unsupported formats fail without CPU fallback.
 [[nodiscard]] std::vector<float> gguf_matmul_sycl(
