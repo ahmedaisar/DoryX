@@ -54,8 +54,9 @@ std::vector<float> gqa_attention_sycl(
         throw std::invalid_argument("SYCL GQA attention dimensions or scale are invalid");
     }
     if (scale == 0.0F) scale = 1.0F / std::sqrt(static_cast<float>(head_dim));
-    if (causal && query_position_offset > std::numeric_limits<std::size_t>::max() - query_tokens) {
-        throw std::overflow_error("SYCL GQA causal position range overflows");
+    if (causal && (query_position_offset > std::numeric_limits<std::size_t>::max() - query_tokens ||
+        query_position_offset + query_tokens > kv_tokens)) {
+        throw std::invalid_argument("SYCL GQA causal query positions exceed the supplied KV cache");
     }
     for (float x : query) if (!std::isfinite(x)) throw std::invalid_argument("SYCL GQA query is non-finite");
     for (float x : keys) if (!std::isfinite(x)) throw std::invalid_argument("SYCL GQA key is non-finite");
