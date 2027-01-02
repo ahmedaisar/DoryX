@@ -26,6 +26,13 @@ sycl::device select_intel_gpu() {
     throw std::runtime_error("Dory2 GDP pipeline requires an Intel Level Zero GPU; CPU fallback is disabled");
 }
 
+std::size_t checked_sum(std::size_t a, std::size_t b) {
+    if (b > std::numeric_limits<std::size_t>::max() - a) {
+        throw std::overflow_error("Dory2 SYCL GDP dimensions overflow host limits");
+    }
+    return a + b;
+}
+
 std::size_t checked_product(std::size_t a, std::size_t b) {
     if (a == 0 || b == 0 || a > std::numeric_limits<std::size_t>::max() / b) {
         throw std::invalid_argument("Dory2 SYCL GDP dimensions must be positive and fit host limits");
@@ -117,7 +124,7 @@ GatedDeltaNetResult dory2_gdp_core_sycl(
         checked_product(key_head_dim, value_head_dim));
     const std::size_t stepped_key_width = checked_product(steps, key_width);
     const std::size_t stepped_value_width = checked_product(steps, value_width);
-    const std::size_t conv_width = checked_product(1, stepped_value_width + stepped_key_width + key_width);
+    const std::size_t conv_width = checked_sum(checked_sum(stepped_value_width, stepped_key_width), key_width);
     const std::size_t sequence = checked_product(tokens, steps);
     if (convolved.size() != checked_product(tokens, conv_width) ||
         z.size() != checked_product(tokens, value_width) ||
