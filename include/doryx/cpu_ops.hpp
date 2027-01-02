@@ -170,6 +170,19 @@ struct GatedDeltaNetResult {
 #endif
 
 #ifdef DORYX_ENABLE_SYCL
+// Explicit Intel Level Zero depthwise causal Conv1D. Input/output are [sequence, channels],
+// kernel is [channels, kernel_size], and history is [kernel_size-1, channels].
+// Requires an Intel GPU and never falls back to the CPU reference.
+[[nodiscard]] CausalConv1DResult causal_conv1d_sycl(
+    std::span<const float> input,
+    std::span<const float> kernel,
+    std::span<const float> history,
+    std::size_t sequence,
+    std::size_t channels,
+    std::size_t kernel_size);
+#endif
+
+#ifdef DORYX_ENABLE_SYCL
 // Explicit Intel Level Zero grouped-query attention. Supports causal prefill and
 // cached decode/chunked prefill through query_position_offset; never falls back to CPU.
 [[nodiscard]] std::vector<float> gqa_attention_sycl(
