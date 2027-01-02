@@ -78,7 +78,7 @@ std::vector<float> build_gates_sycl(
         gate[index] = (step % steps == 0) ? alpha[token * value_heads + head] * decay[head] : 0.0F;
     });
     queue.wait_and_throw();
-    return {gate, gate + gate_count};
+    return std::vector<float>(gate, gate + gate_count);
 }
 
 std::vector<float> multiply_sycl(
