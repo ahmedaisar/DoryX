@@ -1,4 +1,5 @@
 #include "doryx/cpu_ops.hpp"
+#include "doryx/memory_plan.hpp"
 #include "doryx/gguf_tensor_reader.hpp"
 
 #include <array>
@@ -274,6 +275,43 @@ int main() {
         close(batch_output[35], 5.5F, 1e-6F, "Matmul second token first row mismatch");
         close(batch_output[34], 490.5F, 1e-6F, "Matmul first token last row mismatch");
         close(batch_output[69], 175.5F, 1e-6F, "Matmul second token last row mismatch");
+
+
+        doryx::Dory2MemoryConfig memory_config;
+        memory_config.context_tokens = 131072;
+        memory_config.loop_count = 4;
+        memory_config.cache_policy = doryx::KvCachePolicy::per_loop;
+        memory_config.weight_bytes = 2700000000ULL;
+        memory_config.scratch_bytes = 512ULL * 1024ULL * 1024ULL;
+        const auto expanded_memory = doryx::estimate_dory2_memory(memory_config);
+        require(expanded_memory.kv_cache_bytes == 8053063680ULL,
+            "Four-loop KV cache estimate mismatch");
+        require(expanded_memory.recurrent_state_bytes == 144703488ULL,
+            "GDP recurrent-state estimate mismatch");
+        require(expanded_memory.total_bytes ==
+            expanded_memory.weight_bytes + expanded_memory.kv_cache_bytes +
+            expanded_memory.recurrent_state_bytes + expanded_memory.scratch_bytes,
+            "Memory estimate total mismatch");
+        memory_config.cache_policy = doryx::KvCachePolicy::last_loop;
+        const auto reused_memory = doryx::estimate_dory2_memory(memory_config);
+        require(reused_memory.kv_cache_bytes == 3221225472ULL,
+            "Last-loop KV cache reuse estimate mismatch");
+        require(reused_memory.kv_cache_bytes < expanded_memory.kv_cache_bytes,
+            "Last-loop cache reuse must reduce KV memory");
+        memory_config.memory_budget_bytes = reused_memory.total_bytes - 1;
+        require(!doryx::estimate_dory2_memory(memory_config).fits_budget,
+            "Memory planner must reject a budget below estimated demand");
+        memory_config.context_tokens = 0;
+        rejected = false;
+        try { (void)doryx::estimate_dory2_memory(memory_config); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected, "Memory planner must reject a zero context");
+        memory_config.context_tokens = 131072;
+        memory_config.kv_element_bytes = 0;
+        rejected = false;
+        try { (void)doryx::estimate_dory2_memory(memory_config); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected, "Memory planner must reject a zero KV element size");
 
         std::filesystem::remove(path);
         std::cout << "CPU reference transformer, GDN and GGUF operator tests passed.\n";
