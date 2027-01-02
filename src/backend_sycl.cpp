@@ -529,6 +529,32 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     }
                 }
             }
+            {
+                const std::vector<float> conv_input{3.0F, 4.0F, -2.0F, 5.0F, 1.5F, -3.0F};
+                const std::vector<float> conv_kernel{
+                    1.0F, 10.0F, 100.0F, -1.0F, 0.5F, 2.0F};
+                const std::vector<float> conv_history{1.0F, 2.0F, -1.0F, 0.5F};
+                const auto reference = causal_conv1d(conv_input, conv_kernel, conv_history, 3, 2, 3);
+                const auto accelerated = causal_conv1d_sycl(
+                    conv_input, conv_kernel, conv_history, 3, 2, 3);
+                if (reference.output.size() != accelerated.output.size() ||
+                    reference.history.size() != accelerated.history.size()) {
+                    detail = "SYCL causal convolution returned incompatible dimensions";
+                    return false;
+                }
+                for (std::size_t i = 0; i < reference.output.size(); ++i) {
+                    if (std::abs(reference.output[i] - accelerated.output[i]) > 1e-5F) {
+                        detail = "SYCL causal convolution output differs from CPU reference";
+                        return false;
+                    }
+                }
+                for (std::size_t i = 0; i < reference.history.size(); ++i) {
+                    if (std::abs(reference.history[i] - accelerated.history[i]) > 0.0F) {
+                        detail = "SYCL causal convolution history differs from CPU reference";
+                        return false;
+                    }
+                }
+            }
             const auto check_matmul = [&](const std::string& name,
                 const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
                 const std::vector<std::byte>& encoded, const std::vector<float>& input,
