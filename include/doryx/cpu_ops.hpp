@@ -157,6 +157,19 @@ struct GatedDeltaNetResult {
 #endif
 
 #ifdef DORYX_ENABLE_SYCL
+// Explicit Intel Level Zero RoPE over [tokens, heads, head_dim]. Positions are
+// contiguous from position_offset; split-half and interleaved layouts match apply_rope.
+[[nodiscard]] std::vector<float> apply_rope_sycl(
+    std::span<const float> input,
+    std::size_t tokens,
+    std::size_t heads,
+    std::size_t head_dim,
+    std::uint64_t position_offset,
+    float theta = 10000.0F,
+    bool interleaved = false);
+#endif
+
+#ifdef DORYX_ENABLE_SYCL
 // Explicit Intel Level Zero grouped-query attention. Supports causal prefill and
 // cached decode/chunked prefill through query_position_offset; never falls back to CPU.
 [[nodiscard]] std::vector<float> gqa_attention_sycl(

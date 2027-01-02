@@ -500,6 +500,35 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     }
                 }
             }
+            {
+                const std::vector<float> input{
+                    0.2F, -0.4F, 0.6F, -0.8F, 1.0F, -1.2F, 1.4F, -1.6F,
+                    0.3F, -0.5F, 0.7F, -0.9F, 1.1F, -1.3F, 1.5F, -1.7F};
+                for (const bool interleaved : {false, true}) {
+                    std::vector<float> reference(input.size());
+                    for (std::size_t token = 0; token < 2; ++token) {
+                        for (std::size_t head = 0; head < 2; ++head) {
+                            const std::size_t offset = (token * 2 + head) * 4;
+                            const auto rotated = apply_rope(
+                                std::span<const float>{input}.subspan(offset, 4),
+                                17 + token, 10000.0F, interleaved);
+                            std::copy(rotated.begin(), rotated.end(),
+                                reference.begin() + static_cast<std::ptrdiff_t>(offset));
+                        }
+                    }
+                    const auto accelerated = apply_rope_sycl(input, 2, 2, 4, 17, 10000.0F, interleaved);
+                    if (reference.size() != accelerated.size()) {
+                        detail = "SYCL RoPE returned incompatible dimensions";
+                        return false;
+                    }
+                    for (std::size_t i = 0; i < reference.size(); ++i) {
+                        if (std::abs(reference[i] - accelerated[i]) > 2e-4F) {
+                            detail = "SYCL RoPE differs from CPU reference";
+                            return false;
+                        }
+                    }
+                }
+            }
             const auto check_matmul = [&](const std::string& name,
                 const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
                 const std::vector<std::byte>& encoded, const std::vector<float>& input,
