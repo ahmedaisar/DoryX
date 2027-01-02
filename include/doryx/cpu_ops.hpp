@@ -139,6 +139,19 @@ struct GatedDeltaNetResult {
     float rms_epsilon);
 
 #ifdef DORYX_ENABLE_SYCL
+// Complete Dory2 GDP core pipeline on Intel Level Zero, including projection-channel
+// unpacking, normalisation, gate/beta transforms, recurrence, z gating and grouped RMSNorm.
+// All numerical operators execute on the Intel GPU; CPU fallback is disabled.
+[[nodiscard]] GatedDeltaNetResult dory2_gdp_core_sycl(
+    std::span<const float> convolved, std::span<const float> z,
+    std::span<const float> alpha, std::span<const float> a,
+    std::span<const float> beta_logits, std::span<const float> initial_state,
+    std::span<const float> norm_weight, std::size_t tokens, std::size_t steps,
+    std::size_t key_heads, std::size_t value_heads, std::size_t key_head_dim,
+    std::size_t value_head_dim, float rms_epsilon);
+#endif
+
+#ifdef DORYX_ENABLE_SYCL
 // Explicit Intel Level Zero implementation of the multi-substep GDP recurrence.
 // Requires an Intel GPU; it never dispatches to the CPU reference.
 [[nodiscard]] GatedDeltaNetResult gated_delta_product_sycl(

@@ -588,6 +588,35 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                     }
                 }
             }
+            {
+                const std::array<float, 8> conv{
+                    2.0F, 3.0F, 1.0F, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F};
+                const std::array<float, 1> z{1.0F}, alpha{0.0F}, a{-1.0F};
+                const std::array<float, 2> beta{0.0F, 0.0F}, state{0.0F, 0.0F};
+                const std::array<float, 1> norm{2.0F};
+                const auto reference = dory2_gdp_core(
+                    conv, z, alpha, a, beta, state, norm, 1, 2, 1, 1, 2, 1, 1e-6F);
+                const auto accelerated = dory2_gdp_core_sycl(
+                    conv, z, alpha, a, beta, state, norm, 1, 2, 1, 1, 2, 1, 1e-6F);
+                if (reference.output.size() != accelerated.output.size() ||
+                    reference.state.size() != accelerated.state.size()) {
+                    detail = "SYCL Dory2 GDP pipeline returned incompatible dimensions";
+                    return false;
+                }
+                for (std::size_t i = 0; i < reference.output.size(); ++i) {
+                    if (std::abs(reference.output[i] - accelerated.output[i]) > 2e-4F) {
+                        detail = "SYCL Dory2 GDP pipeline output differs from CPU reference";
+                        return false;
+                    }
+                }
+                for (std::size_t i = 0; i < reference.state.size(); ++i) {
+                    if (std::abs(reference.state[i] - accelerated.state[i]) > 2e-4F) {
+                        detail = "SYCL Dory2 GDP pipeline state differs from CPU reference";
+                        return false;
+                    }
+                }
+            }
+
             const auto check_matmul = [&](const std::string& name,
                 const std::uint32_t type, const std::vector<std::uint64_t>& dimensions,
                 const std::vector<std::byte>& encoded, const std::vector<float>& input,
