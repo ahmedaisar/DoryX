@@ -12,7 +12,8 @@ add_library(doryx_core
     src/gguf_dequantize.cpp
     src/cpu_ops.cpp
     src/dory2_gguf_adapter.cpp
-    src/dory2_tensor_inventory.cpp)
+    src/dory2_tensor_inventory.cpp
+    src/dory2_execution_plan.cpp)
 target_include_directories(doryx_core PUBLIC include)
 target_compile_features(doryx_core PUBLIC cxx_std_20)
 
@@ -45,4 +46,8 @@ if(DORYX_BUILD_TESTS)
     add_executable(doryx_cpu_ops_tests tests/test_cpu_ops.cpp)
     target_link_libraries(doryx_cpu_ops_tests PRIVATE doryx_core)
     add_test(NAME doryx_cpu_reference_ops COMMAND doryx_cpu_ops_tests)
+
+    add_executable(doryx_execution_plan_tests tests/test_execution_plan.cpp)
+    target_link_libraries(doryx_execution_plan_tests PRIVATE doryx_core)
+    add_test(NAME doryx_execution_plan COMMAND doryx_execution_plan_tests)
 endif()
