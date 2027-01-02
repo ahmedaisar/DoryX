@@ -530,6 +530,39 @@ bool sycl_level_zero_smoke_test(std::string& detail) {
                 }
             }
             {
+                const std::vector<float> unary_input{-2.0F, -0.5F, 0.0F, 1.5F, 3.0F};
+                const auto compare = [&](const std::vector<float>& reference,
+                                         const std::vector<float>& accelerated,
+                                         const char* label, const float tolerance = 2e-5F) {
+                    if (reference.size() != accelerated.size()) {
+                        detail = std::string("SYCL ") + label + " output size mismatch";
+                        return false;
+                    }
+                    for (std::size_t i = 0; i < reference.size(); ++i) {
+                        if (!std::isfinite(accelerated[i]) ||
+                            std::abs(reference[i] - accelerated[i]) > tolerance) {
+                            detail = std::string("SYCL ") + label + " differs from CPU reference";
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                if (!compare(relu2(unary_input), relu2_sycl(unary_input), "ReLU2") ||
+                    !compare(silu(unary_input), silu_sycl(unary_input), "SiLU") ||
+                    !compare(sigmoid(unary_input), sigmoid_sycl(unary_input), "sigmoid") ||
+                    !compare(softplus(unary_input), softplus_sycl(unary_input), "softplus")) return false;
+
+                const std::vector<float> norm_input{1.0F, 2.0F, 3.0F, -2.0F, 0.5F, 1.5F};
+                const std::vector<float> norm_weight{1.0F, 0.5F, 2.0F};
+                if (!compare(rms_norm(norm_input, norm_weight, 1e-5F),
+                             rms_norm_sycl(norm_input, norm_weight, 2, 3, 1e-5F), "RMSNorm") ||
+                    !compare(l2_normalize_rows(norm_input, 2, 3),
+                             l2_normalize_rows_sycl(norm_input, 2, 3), "L2 normalization")) return false;
+                const std::vector<float> residual_right{0.5F, -1.0F, 2.0F, 1.0F, 3.0F, -0.5F};
+                if (!compare(residual_add(norm_input, residual_right),
+                             residual_add_sycl(norm_input, residual_right), "residual addition")) return false;
+            }
+            {
                 const std::vector<float> conv_input{3.0F, 4.0F, -2.0F, 5.0F, 1.5F, -3.0F};
                 const std::vector<float> conv_kernel{
                     1.0F, 10.0F, 100.0F, -1.0F, 0.5F, 2.0F};
