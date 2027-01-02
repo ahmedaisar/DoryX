@@ -46,20 +46,23 @@ int main() {
         require(rejected, "Schedule must reject zero loops");
 
         config.loop_count = 2;
-        config.layer_pattern = std::string(52, 'M');
+        const std::string wrong_counts(52, 'M');
+        config.layer_pattern = wrong_counts;
         rejected = false;
         try { (void)doryx::build_dory2_execution_schedule(config); }
         catch (const std::invalid_argument&) { rejected = true; }
         require(rejected, "Schedule must reject incorrect layer-kind counts");
 
-        config.layer_pattern = std::string(51, '-');
+        const std::string wrong_length(51, '-');
+        config.layer_pattern = wrong_length;
         rejected = false;
         try { (void)doryx::build_dory2_execution_schedule(config); }
         catch (const std::invalid_argument&) { rejected = true; }
         require(rejected, "Schedule must reject incorrect pattern length");
 
-        config.layer_pattern = std::string(23, 'M') + std::string(6, '*') +
+        const std::string unknown_code = std::string(23, 'M') + std::string(6, '*') +
             std::string(22, '-') + "?";
+        config.layer_pattern = unknown_code;
         rejected = false;
         try { (void)doryx::build_dory2_execution_schedule(config); }
         catch (const std::invalid_argument&) { rejected = true; }
