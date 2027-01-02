@@ -170,6 +170,22 @@ struct GatedDeltaNetResult {
 #endif
 
 #ifdef DORYX_ENABLE_SYCL
+// GPU-only Intel Level Zero elementwise and row-normalisation primitives.
+[[nodiscard]] std::vector<float> rms_norm_sycl(
+    std::span<const float> input, std::span<const float> weight,
+    std::size_t rows, std::size_t width, float epsilon);
+[[nodiscard]] std::vector<float> residual_add_sycl(
+    std::span<const float> left, std::span<const float> right);
+[[nodiscard]] std::vector<float> silu_sycl(std::span<const float> input);
+[[nodiscard]] std::vector<float> sigmoid_sycl(std::span<const float> input);
+[[nodiscard]] std::vector<float> softplus_sycl(std::span<const float> input);
+[[nodiscard]] std::vector<float> relu2_sycl(std::span<const float> input);
+[[nodiscard]] std::vector<float> l2_normalize_rows_sycl(
+    std::span<const float> input, std::size_t rows, std::size_t width,
+    float epsilon = 1e-6F);
+#endif
+
+#ifdef DORYX_ENABLE_SYCL
 // Explicit Intel Level Zero depthwise causal Conv1D. Input/output are [sequence, channels],
 // kernel is [channels, kernel_size], and history is [kernel_size-1, channels].
 // Requires an Intel GPU and never falls back to the CPU reference.
